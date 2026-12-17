@@ -3,6 +3,7 @@ import { MATERIAL_PROPS, MATERIALS } from '../sim/materials';
 import { hash2, type TerrainCore } from '../sim/terrainCore';
 
 const MAX_TERRAIN_CUBES = 128000;
+const CHUNK_COLUMNS = 32;
 const _tempColor = new THREE.Color();
 
 const MATERIAL_LINEAR_RGB: Record<number, readonly [number, number, number]> = {};
