@@ -975,8 +975,17 @@ export class DirtworksEngine {
     this.siteView.dispose();
     this.particles.dispose();
     this.dynamicCubes.dispose();
-    this.vehicles.dispose();
-    this.renderer.dispose();
+this.vehicles.dispose();
+this.scene.traverse((obj) => {
+  if (obj instanceof THREE.Mesh) {
+    obj.geometry?.dispose();
+    const m = obj.material;
+    if (Array.isArray(m)) m.forEach((x) => x.dispose());
+    else m?.dispose();
+  }
+});
+this.scene.environment?.dispose?.();
+this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }
