@@ -741,7 +741,7 @@ export class DirtworksEngine {
     if (hits.length === 0) return;
 
     _rayHit.copy(hits[0].point);
-    const amount = dt * 0.52;
+    const amount = dt * 0.52 * this.terrain.cellArea;
 
     if (activeDig) {
       const res = this.terrain.cutArea(_rayHit.x, _rayHit.z, 1.35, amount);
@@ -880,17 +880,20 @@ export class DirtworksEngine {
           this.contractAcc -= 0.45;
         }
 
-        this.saveAcc += FIXED_SIMULATION_STEP_SECONDS;
         if (this.saveAcc >= 20) {
-          void this.saveWorld();
-          this.saveAcc -= 20;
-        }
+  this.saveAcc = 0;
+  const run = () => void this.saveWorld();
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1500 });
+  else setTimeout(run, 0);
+}
       }
     } else {
-      this.simulationClock.reset();
-      this.vehicles.update(frameDt, this.input, false);
-      this.input.justPressed.clear();
-    }
+  this.simulationClock.reset();
+  if (this.gameState !== 'paused') {
+    this.vehicles.update(FIXED_SIMULATION_STEP_SECONDS, this.input, false);
+  }
+  this.input.justPressed.clear();
+}
 
     if (this.statusTimer > 0) {
       this.statusTimer -= frameDt;
