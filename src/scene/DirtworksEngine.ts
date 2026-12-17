@@ -196,7 +196,7 @@ export class DirtworksEngine {
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun);
 
-    this.terrain = new TerrainCore({ size: 720, cellSize: 0.085 });
+    this.terrain = new TerrainCore({ size: 256, cellSize: 0.12 });
     this.terrain.generate();
 
     this.water = new WaterCore(this.terrain);
