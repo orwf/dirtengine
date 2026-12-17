@@ -158,123 +158,160 @@ export class TerrainMeshView {
   }
 
   public updateMesh(): void {
-    if (!this.core.dirty) return;
+  if (!this.core.dirty) return;
 
-    const size = this.core.size;
-    const cs = this.core.cellSize;
-    const halfCs = cs * 0.5;
-    const halfGrid = (size - 1) * 0.5;
-    const cols = this.core.columns;
-    const matArr = this.mesh.instanceMatrix.array as Float32Array;
-    const colArr = this.mesh.instanceColor!.array as Float32Array;
-    const rockRgb = MATERIAL_LINEAR_RGB[MATERIALS.ROCK];
-    let count = 0;
+  const size = this.core.size;
+  const cs = this.core.cellSize;
+  const halfCs = cs * 0.5;
+  const halfGrid = (size - 1) * 0.5;
+  const cols = this.core.columns;
+  const matArr = this.mesh.instanceMatrix.array as Float32Array;
+  const colArr = this.mesh.instanceColor!.array as Float32Array;
+  const rockRgb = MATERIAL_LINEAR_RGB[MATERIALS.ROCK];
 
-    for (let gz = 0; gz < size; gz += 1) {
-      const wz = (gz - halfGrid) * cs;
-      const rowOff = gz * size;
-      for (let gx = 0; gx < size; gx += 1) {
-        if (count >= MAX_TERRAIN_CUBES) break;
+  // Real budget: never exceed what the InstancedMesh was allocated for.
+  const capacity = Math.min(
+    MAX_TERRAIN_CUBES,
+    Math.floor(matArr.length / 16),
+  );
 
-        const col = cols[rowOff + gx];
-        const h = col.height;
-        if (h <= 0.02) continue;
+  // Adaptive stack cap: on a dense grid (e.g. 720²), shrinking the per-column
+  // stack lets more columns be visible before the global cap is hit.
+  // On a 256² grid this stays at 42 (the original behaviour).
+  const columnCount = size * size;
+  const stackCap = Math.max(
+    1,
+    Math.min(42, Math.floor(capacity / Math.max(1, columnCount))),
+  );
 
-        const wx = (gx - halfGrid) * cs;
+  let count = 0;
+  let truncated = false;
 
-        let minNeighborH = h;
-        if (gx > 0) minNeighborH = Math.min(minNeighborH, cols[rowOff + gx - 1].height);
-        if (gx < size - 1) minNeighborH = Math.min(minNeighborH, cols[rowOff + gx + 1].height);
-        if (gz > 0) minNeighborH = Math.min(minNeighborH, cols[rowOff - size + gx].height);
-        if (gz < size - 1) minNeighborH = Math.min(minNeighborH, cols[rowOff + size + gx].height);
-        if (gx === 0 || gx === size - 1 || gz === 0 || gz === size - 1) {
-          minNeighborH = Math.min(minNeighborH, Math.max(0, h - cs * 2));
-        }
+  outer: for (let gz = 0; gz < size; gz += 1) {
+    const wz = (gz - halfGrid) * cs;
+    const rowOff = gz * size;
 
-        const moistureDarken = 1 - col.moisture * 0.36;
-        const compactionShade = 1 - col.compaction * 0.16;
+    for (let gx = 0; gx < size; gx += 1) {
+      if (count >= capacity) {
+        truncated = true;
+        break outer;
+      }
 
-        if (h < cs * 0.96) {
-          const sy = Math.max(0.18, h / cs);
-          const mOff = count * 16;
-          matArr[mOff] = 1;
-          matArr[mOff + 1] = 0;
-          matArr[mOff + 2] = 0;
-          matArr[mOff + 3] = 0;
-          matArr[mOff + 4] = 0;
-          matArr[mOff + 5] = sy;
-          matArr[mOff + 6] = 0;
-          matArr[mOff + 7] = 0;
-          matArr[mOff + 8] = 0;
-          matArr[mOff + 9] = 0;
-          matArr[mOff + 10] = 1;
-          matArr[mOff + 11] = 0;
-          matArr[mOff + 12] = wx;
-          matArr[mOff + 13] = h * 0.5;
-          matArr[mOff + 14] = wz;
-          matArr[mOff + 15] = 1;
+      const col = cols[rowOff + gx];
+      const h = col.height;
+      if (h <= 0.02) continue;
 
-          const rgb = MATERIAL_LINEAR_RGB[col.material] ?? rockRgb;
-          const mult = (0.9 + hash3(gx, 0, gz) * 0.16) * moistureDarken * compactionShade;
-          const cOff = count * 3;
-          colArr[cOff] = rgb[0] * mult;
-          colArr[cOff + 1] = rgb[1] * mult;
-          colArr[cOff + 2] = rgb[2] * mult;
-          count += 1;
-          continue;
-        }
+      const wx = (gx - halfGrid) * cs;
 
-        const bottomVisibleY = Math.max(0, minNeighborH - cs * 0.12);
-        const topCenterY = h - halfCs;
-        let step = 0;
+      let minNeighborH = h;
+      if (gx > 0) minNeighborH = Math.min(minNeighborH, cols[rowOff + gx - 1].height);
+      if (gx < size - 1) minNeighborH = Math.min(minNeighborH, cols[rowOff + gx + 1].height);
+      if (gz > 0) minNeighborH = Math.min(minNeighborH, cols[rowOff - size + gx].height);
+      if (gz < size - 1) minNeighborH = Math.min(minNeighborH, cols[rowOff + size + gx].height);
+      if (gx === 0 || gx === size - 1 || gz === 0 || gz === size - 1) {
+        minNeighborH = Math.min(minNeighborH, Math.max(0, h - cs * 2));
+      }
 
-        while (count < MAX_TERRAIN_CUBES && step < 42) {
-          const cy = topCenterY - step * cs;
-          if (step > 0 && cy + halfCs <= bottomVisibleY) break;
-          if (cy < -halfCs * 0.5) break;
+      const moistureDarken = 1 - col.moisture * 0.36;
+      const compactionShade = 1 - col.compaction * 0.16;
 
-          const mOff = count * 16;
-          matArr[mOff] = 1;
-          matArr[mOff + 1] = 0;
-          matArr[mOff + 2] = 0;
-          matArr[mOff + 3] = 0;
-          matArr[mOff + 4] = 0;
-          matArr[mOff + 5] = 1;
-          matArr[mOff + 6] = 0;
-          matArr[mOff + 7] = 0;
-          matArr[mOff + 8] = 0;
-          matArr[mOff + 9] = 0;
-          matArr[mOff + 10] = 1;
-          matArr[mOff + 11] = 0;
-          matArr[mOff + 12] = wx;
-          matArr[mOff + 13] = cy;
-          matArr[mOff + 14] = wz;
-          matArr[mOff + 15] = 1;
+      if (h < cs * 0.96) {
+        const sy = Math.max(0.18, h / cs);
+        const mOff = count * 16;
+        matArr[mOff] = 1;
+        matArr[mOff + 1] = 0;
+        matArr[mOff + 2] = 0;
+        matArr[mOff + 3] = 0;
+        matArr[mOff + 4] = 0;
+        matArr[mOff + 5] = sy;
+        matArr[mOff + 6] = 0;
+        matArr[mOff + 7] = 0;
+        matArr[mOff + 8] = 0;
+        matArr[mOff + 9] = 0;
+        matArr[mOff + 10] = 1;
+        matArr[mOff + 11] = 0;
+        matArr[mOff + 12] = wx;
+        matArr[mOff + 13] = h * 0.5;
+        matArr[mOff + 14] = wz;
+        matArr[mOff + 15] = 1;
 
-          const matId = step === 0 ? col.material : this.core.getMaterialAtHeight(col, cy);
-          const rgb = MATERIAL_LINEAR_RGB[matId] ?? rockRgb;
-          const layerLevel = Math.max(0, Math.round(cy / cs));
-          const grain = 0.89 + hash3(gx, layerLevel, gz) * 0.17;
-          const shade =
-            step === 0 ? moistureDarken * compactionShade : 0.88 * (1 - col.moisture * 0.16);
-          const mult = grain * shade;
-          const cOff = count * 3;
-          colArr[cOff] = rgb[0] * mult;
-          colArr[cOff + 1] = rgb[1] * mult;
-          colArr[cOff + 2] = rgb[2] * mult;
+        const rgb = MATERIAL_LINEAR_RGB[col.material] ?? rockRgb;
+        const mult = (0.9 + hash3(gx, 0, gz) * 0.16) * moistureDarken * compactionShade;
+        const cOff = count * 3;
+        colArr[cOff] = rgb[0] * mult;
+        colArr[cOff + 1] = rgb[1] * mult;
+        colArr[cOff + 2] = rgb[2] * mult;
+        count += 1;
+        continue;
+      }
 
-          count += 1;
-          step += 1;
-        }
+      const bottomVisibleY = Math.max(0, minNeighborH - cs * 0.12);
+      const topCenterY = h - halfCs;
+      let step = 0;
+
+      while (count < capacity && step < stackCap) {
+        const cy = topCenterY - step * cs;
+        if (step > 0 && cy + halfCs <= bottomVisibleY) break;
+        if (cy < -halfCs * 0.5) break;
+
+        const mOff = count * 16;
+        matArr[mOff] = 1;
+        matArr[mOff + 1] = 0;
+        matArr[mOff + 2] = 0;
+        matArr[mOff + 3] = 0;
+        matArr[mOff + 4] = 0;
+        matArr[mOff + 5] = 1;
+        matArr[mOff + 6] = 0;
+        matArr[mOff + 7] = 0;
+        matArr[mOff + 8] = 0;
+        matArr[mOff + 9] = 0;
+        matArr[mOff + 10] = 1;
+        matArr[mOff + 11] = 0;
+        matArr[mOff + 12] = wx;
+        matArr[mOff + 13] = cy;
+        matArr[mOff + 14] = wz;
+        matArr[mOff + 15] = 1;
+
+        const matId = step === 0 ? col.material : this.core.getMaterialAtHeight(col, cy);
+        const rgb = MATERIAL_LINEAR_RGB[matId] ?? rockRgb;
+        const layerLevel = Math.max(0, Math.round(cy / cs));
+        const grain = 0.89 + hash3(gx, layerLevel, gz) * 0.17;
+        const shade =
+          step === 0 ? moistureDarken * compactionShade : 0.88 * (1 - col.moisture * 0.16);
+        const mult = grain * shade;
+        const cOff = count * 3;
+        colArr[cOff] = rgb[0] * mult;
+        colArr[cOff + 1] = rgb[1] * mult;
+        colArr[cOff + 2] = rgb[2] * mult;
+
+        count += 1;
+        step += 1;
+      }
+
+      if (count >= capacity) {
+        truncated = true;
+        break outer;
       }
     }
-
-    this.mesh.count = count;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    this.core.dirty = false;
   }
 
+  this.mesh.count = count;
+  this.mesh.instanceMatrix.needsUpdate = true;
+  if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  this.core.dirty = false;
+
+  if (truncated) {
+    // One-time warning per session so it's visible in the console.
+    if (!(this as unknown as { _warnedTruncation?: boolean })._warnedTruncation) {
+      (this as unknown as { _warnedTruncation?: boolean })._warnedTruncation = true;
+      console.warn(
+        `[terrainMesh] updateMesh truncated at ${count}/${capacity} cubes ` +
+        `(grid ${size}x${size}, stackCap ${stackCap}). ` +
+        `Raise MAX_TERRAIN_CUBES or reduce TerrainCore size.`,
+      );
+    }
+  }
+}
   public dispose(): void {
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
