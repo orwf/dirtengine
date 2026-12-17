@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dirtworks - Terrain Excavator</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #86b3d8; }
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #fff; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      min-width: 245px;
+      padding: 10px 12px;
+      background: rgba(24, 28, 30, .78);
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 6px;
+      font-size: 12px;
+      line-height: 1.55;
+      pointer-events: none;
+      text-shadow: 0 1px 2px #000;
+    }
+    #hud strong { color: #f2c44f; }
+    #controls {
+      position: fixed;
+      right: 12px;
+      bottom: 12px;
+      max-width: 335px;
+      padding: 10px 12px;
+      background: rgba(24, 28, 30, .78);
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 6px;
+      font-size: 11px;
+      line-height: 1.55;
+      pointer-events: none;
+    }
+    #status {
+      position: fixed;
+      left: 50%;
+      top: 12px;
+      transform: translateX(-50%);
+      padding: 7px 12px;
+      background: rgba(24,28,30,.74);
+      border-radius: 5px;
+      font-size: 12px;
+      pointer-events: none;
+    }
+    #crosshair {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      width: 18px;
+      height: 18px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      opacity: .86;
+    }
+    #crosshair::before, #crosshair::after {
+      content: '';
+      position: absolute;
+      background: #fff;
+      box-shadow: 0 0 2px #000;
+    }
+    #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+    #crosshair::after { left: 0; top: 8px; width: 18px; height: 2px; }
+    kbd {
+      display: inline-block;
+      min-width: 22px;
+      padding: 1px 4px;
+      margin: 0 2px;
+      text-align: center;
+      color: #171717;
+      background: #eee;
+      border-radius: 3px;
+      font-family: inherit;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="crosshair"></div>
+  <div id="status">Loading...</div>
+  <div id="hud">
+    <div><strong>DIRTWORKS</strong></div>
+    <div>Vehicle <span id="vehicle">Dozer</span></div>
+    <div>Ground <span id="material">topsoil</span></div>
+    <div>Moisture <span id="moisture">0%</span></div>
+    <div>Grip <span id="grip">0.00</span></div>
+    <div>Bucket stability <span id="stability">100%</span></div>
+    <div>Tool heap <span id="heap">0.00</span> m³</div>
+    <div>Mass balance <span id="balance">0 / 0</span></div>
+    <div>Rain <span id="rain">OFF</span></div>
+  </div>
+  <div id="controls">
+    <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> select dozer / loader / truck</div>
+    <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> drive / steer · <kbd>Space</kbd> brake</div>
+    <div><kbd>F</kbd> scoop · <kbd>R</kbd> deposit · LMB/RMB edit terrain</div>
+    <div><kbd>E</kbd><kbd>Q</kbd> lift / lower · <kbd>C</kbd><kbd>Z</kbd> tilt / dump</div>
+    <div><kbd>H</kbd> rain · <kbd>P</kbd> save · <kbd>L</kbd> load · <kbd>K</kbd> reset</div>
+    <div>Click the view for mouse look. Terrain is persistent in local storage.</div>
+  </div>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

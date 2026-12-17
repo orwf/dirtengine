@@ -1,0 +1,8 @@
+{
+  "name": "Dirtworks",
+  "description": "Heavy earthmoving simulation with multi-layer soil stratigraphy, mass-conserving excavation, dynamic bucket resistance, wheel rutting, and shallow water drainage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
