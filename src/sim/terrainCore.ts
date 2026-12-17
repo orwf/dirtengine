@@ -102,6 +102,9 @@ const NEIGHBORS_8: ReadonlyArray<readonly [number, number]> = [
 const NEIGHBOR_DISTS_8 = new Float64Array([1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2]);
 
 export class TerrainCore {
+  public totalVolume = 0;
+private readonly _materialVolume = new Float64Array(8);
+private _initialMaterialVolume = new Float64Array(8);
   public readonly size: number;
   public readonly cellSize: number;
   public readonly cellArea: number;
@@ -436,6 +439,7 @@ export class TerrainCore {
         dominantMaterial = top.material;
       }
       top.volume -= take;
+this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.material] - take);
       removed += take;
       remaining -= take;
       if (top.volume <= 1e-7) {
@@ -447,8 +451,9 @@ export class TerrainCore {
     return { removed, dominantMaterial };
   }
 
-  private _addToLayers(column: TerrainColumn, volume: number, material: MaterialId): void {
-    if (volume <= 1e-7) return;
+  private _addToLayers(column: TerrainColumn, material: number, volume: number): void {
+  if (volume <= 1e-6) return;
+  this._materialVolume[material] += volume;
     const prevVol = column.volume;
     const top = column.layers[column.layers.length - 1];
     if (top && top.material === material) {
@@ -1346,7 +1351,21 @@ export class TerrainCore {
     }
     return sink;
   }
+public getTotalMassKg(): number {
+  let kg = 0;
+  for (let m = 1; m < this._materialVolume.length; m += 1) {
+    kg += this._materialVolume[m] * (MATERIAL_PROPS[m]?.density ?? 0);
+  }
+  return kg;
+}
 
+public getInitialMassKg(): number {
+  let kg = 0;
+  for (let m = 1; m < this._initialMaterialVolume.length; m += 1) {
+    kg += this._initialMaterialVolume[m] * (MATERIAL_PROPS[m]?.density ?? 0);
+  }
+  return kg;
+}
   public getGridVolume(): number {
     return this._totalGridVolume;
   }
