@@ -130,7 +130,9 @@ export class DirtworksEngine {
   private hudAcc = 0;
   private contractAcc = 0;
   private frameCount = 0;
-
+private frameId = 0;
+private _scheduledViaRaf = false;
+  
   constructor(
     container: HTMLElement,
     callbacks: {
@@ -244,7 +246,12 @@ export class DirtworksEngine {
     this.worldSave = new WorldSave();
 
     this.terrain.onChange = () => this.vehicles.markColliderDirty();
-    this.terrain.onWaterWake = (x0, z0, x1, z1) => this.water.wakeRect(x0, z0, x1, z1);
+    // NEW — check terrainCore.ts first. If onWaterWake receives world metres:
+this.terrain.onWaterWake = (x0, z0, x1, z1) => {
+  const a = this.terrain.worldToGrid(x0, z0);
+  const b = this.terrain.worldToGrid(x1, z1);
+  this.water.wakeRect(a.x, a.z, b.x, b.z);
+};
 
     this.cachedContracts = this.contracts.evaluate(this.terrain, this.destructibles);
 
@@ -279,8 +286,15 @@ export class DirtworksEngine {
         awd: sel.awd,
         diffLock: sel.diffLock,
         lowGear: sel.lowGear,
-        contracts: this.cachedContracts.map((c) => ({ id: c.id, p: Number(c.progress.toFixed(2)), done: c.completed })),
-      });
+       // NEW
+contracts: this.cachedContracts.map((c) => ({ id: c.id, p: Number(c.progress.toFixed(2)), done: c.completed })),
+massKg: {
+  terrain: Number(this.terrain.getTotalMassKg().toFixed(1)),
+  voxels: Number(this.dynamicCubes.getTotalMassKg().toFixed(1)),
+  total: Number(this._getMassTotalKg().toFixed(1)),
+  initial: Number(this.terrain.getInitialMassKg().toFixed(1)),
+},
+});
     };
 
     this.lastTimeMs = performance.now();
@@ -373,7 +387,8 @@ export class DirtworksEngine {
 
     const dom = this.renderer.domElement;
     dom.removeEventListener('mousedown', this._onCanvasMouseDown);
-    dom.removeEventListener('wheel', this._onWheel);
+   // NEW
+dom.removeEventListener('wheel', this._onWheel, { passive: true } as EventListenerOptions);
     dom.removeEventListener('contextmenu', this._onContextMenu);
     dom.removeEventListener('webglcontextlost', this._onContextLost);
     dom.removeEventListener('webglcontextrestored', this._onContextRestored);
@@ -451,10 +466,14 @@ export class DirtworksEngine {
 
     this.sound.ensureStarted();
 
-    if (e.code in this.input) {
-      if (e.code === 'Space') e.preventDefault();
-      (this.input as unknown as Record<string, boolean>)[e.code] = true;
-    }
+    const MOVEMENT_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'KeyC', 'KeyZ', 'KeyB',
+  'ShiftLeft', 'ShiftRight', 'Space',
+]);
+if (MOVEMENT_KEYS.has(e.code)) {
+  if (e.code === 'Space') e.preventDefault();
+  (this.input as unknown as Record<string, boolean>)[e.code] = true;
+}
     if (!e.repeat) {
       this.input.justPressed.add(e.code);
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
@@ -474,13 +493,21 @@ export class DirtworksEngine {
     if (e.code === 'KeyM') this.toggleMute();
     if (e.code === 'KeyP') void this.saveWorld();
     if (e.code === 'KeyL') void this.loadWorld();
-    if (e.code === 'KeyK') void this.resetWorld();
+   // NEW
+if (e.code === 'KeyK') void this.resetWorld();
+if (e.code === 'KeyO') {
+  if (document.pointerLockElement === this.renderer.domElement) {
+    document.exitPointerLock?.();
+  } else {
+    this.renderer.domElement.requestPointerLock?.();
+  }
+}
   };
 
   private _onKeyUp = (e: KeyboardEvent): void => {
-    if (e.code in this.input) {
-      (this.input as unknown as Record<string, boolean>)[e.code] = false;
-    }
+   if (MOVEMENT_KEYS.has(e.code)) {
+  (this.input as unknown as Record<string, boolean>)[e.code] = false;
+}
   };
 
   private _onCanvasMouseDown = (e: MouseEvent): void => {
@@ -824,8 +851,8 @@ export class DirtworksEngine {
       selectedIndex: this.vehicles.selectedIndex,
       rainEnabled: this.water.rainEnabled,
       muted: this.sound.isMuted(),
-      massTotal: balance.total + this.dynamicCubes.getTotalVolume(),
-      massInitial: balance.initial,
+massTotal: this._getMassTotalKg(),
+massInitial: this.terrain.getInitialMassKg(),
       pointerLocked: document.pointerLockElement === this.renderer.domElement,
       brushMaterial: this.brushMaterial,
       mouseEditMode: this.mouseEditMode,
@@ -836,7 +863,20 @@ export class DirtworksEngine {
       lastSavedAt: this.lastSavedAt,
     });
   }
-
+private _getMassTotalKg(): number {
+  const payloadKg = this.vehicles.vehicles.reduce(
+    (sum, v) => sum + v.carriedTray.getTotalMassKg(),
+    0,
+  );
+  const heap = this.terrain.toolHeap;
+  const heapKg = heap.volume * (MATERIAL_PROPS[heap.material]?.density ?? 0);
+  return (
+    this.terrain.getTotalMassKg() +
+    this.dynamicCubes.getTotalMassKg() +
+    payloadKg +
+    heapKg
+  );
+}
   private _tick = (): void => {
     if (this.disposed) return;
     this.frameCount += 1;
@@ -880,13 +920,16 @@ export class DirtworksEngine {
           this.contractAcc -= 0.45;
         }
 
-        if (this.saveAcc >= 20) {
+       this.saveAcc += FIXED_SIMULATION_STEP_SECONDS;
+if (this.saveAcc >= 20) {
   this.saveAcc = 0;
   const run = () => void this.saveWorld();
-  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1500 });
-  else setTimeout(run, 0);
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(run, { timeout: 1500 });
+  } else {
+    setTimeout(run, 0);
+  }
 }
-      }
     } else {
   this.simulationClock.reset();
   if (this.gameState !== 'paused') {
@@ -934,8 +977,9 @@ export class DirtworksEngine {
         this._afterDraw(this._tick);
       }
     } else {
-      this.frameId = requestAnimationFrame(this._tick);
-    }
+  this._scheduledViaRaf = true;
+  this.frameId = requestAnimationFrame(this._tick);
+}
   }
 
   private _afterDraw(cb: () => void): void {
@@ -945,7 +989,11 @@ export class DirtworksEngine {
       return;
     }
     const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-    gl.flush();
+if (!sync) {
+  this.frameId = window.setTimeout(cb, 65);
+  return;
+}
+gl.flush();
     let polls = 0;
     const poll = () => {
       if (this.disposed) {
@@ -965,9 +1013,9 @@ export class DirtworksEngine {
   }
 
   public dispose(): void {
-    this.disposed = true;
-    cancelAnimationFrame(this.frameId);
-    clearTimeout(this.frameId);
+   this.disposed = true;
+if (this._scheduledViaRaf) cancelAnimationFrame(this.frameId);
+else clearTimeout(this.frameId);
     this._unbindEvents();
     this.sound.dispose();
     this.terrainView.dispose();
