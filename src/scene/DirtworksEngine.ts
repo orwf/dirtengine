@@ -871,6 +871,7 @@ private _getMassTotalKg(): number {
   const heapKg = heap.volume * (MATERIAL_PROPS[heap.material]?.density ?? 0);
   return (
     this.terrain.getTotalMassKg() +
+    this.destructibles.getTotalMassKg() +
     this.dynamicCubes.getTotalMassKg() +
     payloadKg +
     heapKg
