@@ -1,4 +1,5 @@
 import { MATERIAL_PROPS, MATERIALS, type MaterialId } from './materials';
+import { riverCenterAtX, riverSurfaceAtX } from './riverProfile';
 
 export interface SoilLayer {
   material: MaterialId;
@@ -181,12 +182,11 @@ private _initialMaterialVolume = new Float64Array(8);
   }
 
   public getRiverCenterZ(worldX: number): number {
-    const alongRiver = worldX + 9;
-    return -6.15 + Math.sin(alongRiver * 0.12) * 0.72 + Math.sin(alongRiver * 0.37) * 0.28;
+    return riverCenterAtX(worldX);
   }
 
   public getRiverSurfaceHeight(worldX: number): number {
-    return 1.82 - clamp(worldX + 9, -24, 24) * 0.003;
+    return riverSurfaceAtX(worldX);
   }
 
   public heightFromColumn(column: TerrainColumn): number {
