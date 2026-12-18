@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MATERIALS, MATERIAL_PROPS, type MaterialId } from './materials';
 import { TerrainCore } from './terrainCore';
 import { computeWheelSoilRollingDragN, solveToolSoilInteraction } from './soilPhysics';
-import { WaterCore } from './waterCore';
+import { WaterCore, computeInfiltrationDepth } from './waterCore';
 import { FixedSimulationClock, FIXED_SIMULATION_STEP_SECONDS } from './fixedClock';
 
 test('fixed simulation clock advances consistently across render rates', () => {
@@ -221,6 +221,19 @@ test('soilPhysics prevents bucket phase-through and resists rock far more than l
     rockContact.cutCapacityFactor < sandContact.cutCapacityFactor,
     'rock cut rate must be drastically lower than sand cut rate',
   );
+});
+
+test('infiltration is material-aware and limited by remaining pore capacity', () => {
+  const drySand = computeInfiltrationDepth(MATERIALS.SAND, 0, 0.1, 1);
+  const dryClay = computeInfiltrationDepth(MATERIALS.CLAY, 0, 0.1, 1);
+  const dampSand = computeInfiltrationDepth(MATERIALS.SAND, 0.8, 0.1, 1);
+  const saturatedSand = computeInfiltrationDepth(MATERIALS.SAND, 1, 0.1, 1);
+
+  assert.ok(drySand > dryClay * 20, 'sand should infiltrate much faster than clay');
+  assert.ok(dampSand < drySand, 'infiltration should slow as soil saturation rises');
+  assert.equal(saturatedSand, 0, 'saturated soil cannot accept additional infiltration');
+  assert.equal(computeInfiltrationDepth(MATERIALS.SAND, 0.2, 0, 1), 0);
+  assert.equal(computeInfiltrationDepth(MATERIALS.SAND, 0.2, 0.1, 0), 0);
 });
 
 test('water drains downhill into dug channels and pools in low cells', () => {
