@@ -512,7 +512,10 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
     const { x, z } = this.worldToGrid(worldX, worldZ);
     this.wakeSlumpAt(x, z, 2);
     this.dirty = true;
-    if (!this._batchEdit) this._notifyChange();
+    if (!this._batchEdit) {
+      this._wakeWaterAround(worldX, worldZ, this.cellSize * 2.0);
+      this._notifyChange();
+    }
     return { removed, material: dominantMaterial };
   }
 
@@ -660,6 +663,7 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
       this._batchEdit = false;
       if (totalCut > 0) {
         this.dirty = true;
+        this._wakeWaterAround(worldX, worldZ, radius + this.cellSize * 3.5);
         this._notifyChange();
       }
     }
