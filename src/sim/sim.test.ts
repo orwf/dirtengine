@@ -84,6 +84,21 @@ test('river terrain channel seeds water at the ford', () => {
   assert.ok(water.getWaterDepthAt(-9, centerZ) > 0);
 });
 
+test('water seeding is safe with legacy terrain objects missing river prototype methods', () => {
+  const terrain = new TerrainCore({ size: 256, cellSize: 0.085 });
+  terrain.generate();
+
+  // Simulate a stale/HMR terrain instance whose runtime prototype predates the river API.
+  const legacyTerrain = Object.create(terrain) as TerrainCore;
+  Object.defineProperty(legacyTerrain, 'getRiverCenterZ', { value: undefined });
+  Object.defineProperty(legacyTerrain, 'getRiverSurfaceHeight', { value: undefined });
+
+  const water = new WaterCore(legacyTerrain);
+  assert.doesNotThrow(() => water.seedRiver());
+  assert.equal(water.riverSeeded, true);
+  assert.ok(water.getWaterDepthAt(-9, -6.15) > 0);
+});
+
 test('strict mass conservation across cuts, spills, slumps, and deposits', () => {
   const terrain = new TerrainCore({ size: 24, cellSize: 0.5 });
   terrain.generate();
