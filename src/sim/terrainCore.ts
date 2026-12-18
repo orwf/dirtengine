@@ -1392,6 +1392,11 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
       }
     }
   }
+
+  /** Rebuilds current mass totals after a save snapshot has replaced column layers. */
+  public rebuildMassLedgerAfterRestore(): void {
+    this._rebuildMaterialVolumeTotals();
+  }
   public getGridVolume(): number {
     return this._totalGridVolume;
   }
