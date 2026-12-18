@@ -1366,7 +1366,7 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
     return sink;
   }
 
-    public getTotalMassKg(): number {
+  public getTotalMassKg(): number {
     let kg = 0;
     for (const material of Object.values(MATERIALS)) {
       kg += this._materialVolume[material] * MATERIAL_PROPS[material].density;
@@ -1590,7 +1590,6 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
     this.recalculateGridVolume();
     this._rebuildMaterialVolumeTotals();
     this._initialMaterialVolume.set(this._materialVolume);
-    this._externalInitialMassKg = 0;
     this.toolHeap = {
       volume: data.heap?.volume ?? 0,
       material: data.heap?.material ?? MATERIALS.TOPSOIL,
