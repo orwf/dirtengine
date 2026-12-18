@@ -1,4 +1,4 @@
-import { MATERIALS, type MaterialId } from './materials';
+import { MATERIAL_PROPS, MATERIALS, type MaterialId } from './materials';
 import type { TerrainCore } from './terrainCore';
 
 export type DestructibleKind = 'concrete' | 'brick' | 'timber' | 'boulder';
@@ -94,7 +94,21 @@ export class DestructibleWorld {
       kind: 'timber',
     });
 
+    for (const block of this.blocks) {
+      if (block.alive) {
+        terrain.registerExternalDebrisVolume(block.size ** 3, block.soilEquivalent);
+      }
+    }
     this.dirty = true;
+  }
+
+  public getTotalMassKg(): number {
+    let massKg = 0;
+    for (const block of this.blocks) {
+      if (!block.alive) continue;
+      massKg += block.size ** 3 * MATERIAL_PROPS[block.soilEquivalent].density;
+    }
+    return massKg;
   }
 
   private _key(gx: number, gy: number, gz: number): string {
