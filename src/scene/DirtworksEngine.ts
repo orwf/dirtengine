@@ -929,6 +929,7 @@ if (this.saveAcc >= 20) {
     setTimeout(run, 0);
   }
 }
+      }
     } else {
   this.simulationClock.reset();
   if (this.gameState !== 'paused') {
