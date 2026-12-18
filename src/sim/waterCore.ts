@@ -1,4 +1,5 @@
 import { clamp, type TerrainCore } from './terrainCore';
+import { riverCenterAtX, riverSurfaceAtX } from './riverProfile';
 
 const WATER_NEIGHBORS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 1],
@@ -109,12 +110,13 @@ export class WaterCore {
 
     for (let x = 0; x < size; x += 1) {
       const wx = (x - halfGrid) * cs;
-      const riverCenter = this.terrain.getRiverCenterZ(wx);
-      const targetSurface = this.terrain.getRiverSurfaceHeight(wx);
+      const riverCenter = riverCenterAtX(wx);
+      const targetSurface = riverSurfaceAtX(wx);
       const zCenter = Math.round(riverCenter / cs + halfGrid);
       const z0 = Math.max(0, zCenter - halfCells);
       const z1 = Math.min(size - 1, zCenter + halfCells);
 
+      let seededColumn = false;
       for (let z = z0; z <= z1; z += 1) {
         const wz = (z - halfGrid) * cs;
         if (Math.abs(wz - riverCenter) > 3.5) continue;
@@ -124,9 +126,10 @@ export class WaterCore {
           this.depth[idx] = targetSurface - col.height;
           col.moisture = Math.max(col.moisture, 0.88);
           seededAny = true;
+          seededColumn = true;
         }
       }
-      if (seededAny) {
+      if (seededColumn) {
         this.wakeRect(x, z0, x, z1);
       }
     }
@@ -213,8 +216,8 @@ export class WaterCore {
       const halfCells = Math.ceil(3.4 / cs);
       for (let x = 0; x <= 2 && x < size; x += 1) {
         const wx = (x - halfGrid) * cs;
-        const riverCenter = this.terrain.getRiverCenterZ(wx);
-        const targetSurface = this.terrain.getRiverSurfaceHeight(wx);
+        const riverCenter = riverCenterAtX(wx);
+        const targetSurface = riverSurfaceAtX(wx);
         const zCenter = Math.round(riverCenter / cs + halfGrid);
         const z0 = Math.max(0, zCenter - halfCells);
         const z1 = Math.min(size - 1, zCenter + halfCells);
