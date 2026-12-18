@@ -60,6 +60,7 @@ export function createVoxelSoilTexture(maxAnisotropy = 4): THREE.CanvasTexture {
 export class TerrainMeshView {
   public readonly core: TerrainCore;
   public readonly mesh: THREE.InstancedMesh;
+  public readonly chunkMeshes: THREE.Object3D[];
   public readonly surroundMesh: THREE.Mesh;
   public readonly cubeTexture: THREE.CanvasTexture;
 
@@ -80,6 +81,7 @@ export class TerrainMeshView {
     });
 
     this.mesh = new THREE.InstancedMesh(geometry, material, MAX_TERRAIN_CUBES);
+    this.chunkMeshes = [this.mesh];
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.setColorAt(0, _tempColor.setHex(0xffffff));
     if (this.mesh.instanceColor) {
