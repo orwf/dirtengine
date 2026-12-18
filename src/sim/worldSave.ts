@@ -165,6 +165,7 @@ export function decodeWorldBinary(
     Number.isFinite(snapshot.initialVolume) && snapshot.initialVolume > 0
       ? snapshot.initialVolume
       : terrain.getGridVolume() + terrain.toolHeap.volume;
+  terrain.rebuildMassLedgerAfterRestore();
   terrain.markAllDirty();
 
   water.depth.set(snapshot.waterDepth);

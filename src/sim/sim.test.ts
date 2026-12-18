@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { MATERIALS, MATERIAL_PROPS, type MaterialId } from './materials';
 import { TerrainCore } from './terrainCore';
 import { computeWheelSoilRollingDragN, solveToolSoilInteraction } from './soilPhysics';
-import { WaterCore } from './waterCore';
+import { WaterCore, computeInfiltrationDepth } from './waterCore';
 import { FixedSimulationClock, FIXED_SIMULATION_STEP_SECONDS } from './fixedClock';
 
 test('fixed simulation clock advances consistently across render rates', () => {
@@ -62,6 +62,39 @@ test('regenerating terrain resets its authoritative volume ledger', () => {
   assert.equal(terrain.initialVolume, initialVolume);
 });
 
+test('per-material mass ledger matches layer volumes through deposits and excavation', () => {
+  const terrain = new TerrainCore({ size: 24, cellSize: 0.5 });
+  terrain.generate();
+
+  const expectedInitialKg = terrain.columns.reduce((total, column) => {
+    return total + column.layers.reduce((columnKg, layer) => {
+      return columnKg + layer.volume * MATERIAL_PROPS[layer.material].density;
+    }, 0);
+  }, 0);
+  assert.ok(
+    Math.abs(terrain.getTotalMassKg() - expectedInitialKg) < 1e-5,
+    'generated material mass must equal the sum of stratified layer masses',
+  );
+
+  const beforeDepositKg = terrain.getTotalMassKg();
+  assert.equal(terrain.placeCubeAt(0, 0, 0.08, MATERIALS.SAND), true);
+  const afterDepositKg = terrain.getTotalMassKg();
+  assert.ok(
+    Math.abs(afterDepositKg - beforeDepositKg - 0.08 * MATERIAL_PROPS[MATERIALS.SAND].density) < 1e-5,
+    'deposited sand must increase terrain mass by its own material density',
+  );
+
+  const payload = { volume: 0, material: MATERIALS.SAND, capacity: 1 };
+  const cut = terrain.scoopAt(0, 0, 0.0001, payload);
+  assert.ok(cut.removed > 0);
+  assert.equal(cut.material, MATERIALS.SAND);
+  const restoredMass = terrain.getTotalMassKg() + payload.volume * MATERIAL_PROPS[payload.material].density;
+  assert.ok(
+    Math.abs(restoredMass - afterDepositKg) < 1e-5,
+    'moving excavated sand into the tool payload must preserve total mass',
+  );
+});
+
 test('river terrain channel seeds water at the ford', () => {
   const terrain = new TerrainCore({ size: 256, cellSize: 0.085 });
   terrain.generate();
@@ -82,6 +115,21 @@ test('river terrain channel seeds water at the ford', () => {
   water.seedRiver();
   assert.equal(water.riverSeeded, true);
   assert.ok(water.getWaterDepthAt(-9, centerZ) > 0);
+});
+
+test('water seeding is safe with legacy terrain objects missing river prototype methods', () => {
+  const terrain = new TerrainCore({ size: 256, cellSize: 0.085 });
+  terrain.generate();
+
+  // Simulate a stale/HMR terrain instance whose runtime prototype predates the river API.
+  const legacyTerrain = Object.create(terrain) as TerrainCore;
+  Object.defineProperty(legacyTerrain, 'getRiverCenterZ', { value: undefined });
+  Object.defineProperty(legacyTerrain, 'getRiverSurfaceHeight', { value: undefined });
+
+  const water = new WaterCore(legacyTerrain);
+  assert.doesNotThrow(() => water.seedRiver());
+  assert.equal(water.riverSeeded, true);
+  assert.ok(water.getWaterDepthAt(-9, -6.15) > 0);
 });
 
 test('strict mass conservation across cuts, spills, slumps, and deposits', () => {
@@ -206,6 +254,19 @@ test('soilPhysics prevents bucket phase-through and resists rock far more than l
     rockContact.cutCapacityFactor < sandContact.cutCapacityFactor,
     'rock cut rate must be drastically lower than sand cut rate',
   );
+});
+
+test('infiltration is material-aware and limited by remaining pore capacity', () => {
+  const drySand = computeInfiltrationDepth(MATERIALS.SAND, 0, 0.1, 1);
+  const dryClay = computeInfiltrationDepth(MATERIALS.CLAY, 0, 0.1, 1);
+  const dampSand = computeInfiltrationDepth(MATERIALS.SAND, 0.8, 0.1, 1);
+  const saturatedSand = computeInfiltrationDepth(MATERIALS.SAND, 1, 0.1, 1);
+
+  assert.ok(drySand > dryClay * 20, 'sand should infiltrate much faster than clay');
+  assert.ok(dampSand < drySand, 'infiltration should slow as soil saturation rises');
+  assert.equal(saturatedSand, 0, 'saturated soil cannot accept additional infiltration');
+  assert.equal(computeInfiltrationDepth(MATERIALS.SAND, 0.2, 0, 1), 0);
+  assert.equal(computeInfiltrationDepth(MATERIALS.SAND, 0.2, 0.1, 0), 0);
 });
 
 test('water drains downhill into dug channels and pools in low cells', () => {

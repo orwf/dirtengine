@@ -1,4 +1,5 @@
 import { MATERIAL_PROPS, MATERIALS, type MaterialId } from './materials';
+import { riverCenterAtX, riverSurfaceAtX } from './riverProfile';
 
 export interface SoilLayer {
   material: MaterialId;
@@ -113,7 +114,9 @@ private _initialMaterialVolume = new Float64Array(8);
   public columns: TerrainColumn[];
   public dirty = true;
   public onChange: ((terrain: TerrainCore) => void) | null = null;
+  public onWaterWake: ((x0: number, z0: number, x1: number, z1: number) => void) | null = null;
   public toolHeap: { volume: number; material: MaterialId; capacity: number };
+  private _externalInitialMassKg = 0;
   public initialVolume = 0;
   private _totalGridVolume = 0;
   private _batchEdit = false;
@@ -181,12 +184,11 @@ private _initialMaterialVolume = new Float64Array(8);
   }
 
   public getRiverCenterZ(worldX: number): number {
-    const alongRiver = worldX + 9;
-    return -6.15 + Math.sin(alongRiver * 0.12) * 0.72 + Math.sin(alongRiver * 0.37) * 0.28;
+    return riverCenterAtX(worldX);
   }
 
   public getRiverSurfaceHeight(worldX: number): number {
-    return 1.82 - clamp(worldX + 9, -24, 24) * 0.003;
+    return riverSurfaceAtX(worldX);
   }
 
   public heightFromColumn(column: TerrainColumn): number {
@@ -331,6 +333,9 @@ private _initialMaterialVolume = new Float64Array(8);
         );
       }
     }
+    this._rebuildMaterialVolumeTotals();
+    this._initialMaterialVolume.set(this._materialVolume);
+    this._externalInitialMassKg = 0;
     this.initialVolume = this.getGridVolume();
     this.toolHeap.volume = 0;
     this._slumpActive.fill(0);
@@ -451,9 +456,9 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
     return { removed, dominantMaterial };
   }
 
-  private _addToLayers(column: TerrainColumn, material: number, volume: number): void {
-  if (volume <= 1e-6) return;
-  this._materialVolume[material] += volume;
+  private _addToLayers(column: TerrainColumn, volume: number, material: MaterialId): void {
+    if (volume <= 1e-6) return;
+    this._materialVolume[material] += volume;
     const prevVol = column.volume;
     const top = column.layers[column.layers.length - 1];
     if (top && top.material === material) {
@@ -507,7 +512,10 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
     const { x, z } = this.worldToGrid(worldX, worldZ);
     this.wakeSlumpAt(x, z, 2);
     this.dirty = true;
-    if (!this._batchEdit) this._notifyChange();
+    if (!this._batchEdit) {
+      this._wakeWaterAround(worldX, worldZ, this.cellSize * 2.0);
+      this._notifyChange();
+    }
     return { removed, material: dominantMaterial };
   }
 
@@ -544,7 +552,10 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
       }
     } finally {
       this._batchEdit = false;
-      if (removed > 0) this._notifyChange();
+      if (removed > 0) {
+        this._wakeWaterAround(worldX, worldZ, radius + this.cellSize);
+        this._notifyChange();
+      }
     }
     return { removed, material: lastMaterial };
   }
@@ -652,6 +663,7 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
       this._batchEdit = false;
       if (totalCut > 0) {
         this.dirty = true;
+        this._wakeWaterAround(worldX, worldZ, radius + this.cellSize * 3.5);
         this._notifyChange();
       }
     }
@@ -1179,6 +1191,7 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
       this._addToLayers(col, volume, material);
     }
     this.wakeSlumpAt(x, z, 2);
+    this._wakeWaterAround(worldX, worldZ, this.cellSize * 2.5);
     this.dirty = true;
     if (!this._batchEdit) this._notifyChange();
     return true;
@@ -1347,25 +1360,47 @@ this._materialVolume[top.material] = Math.max(0, this._materialVolume[top.materi
     const sink = Math.max(0, prevHeight - column.height);
     if (sink > 1e-5) {
       this.wakeSlumpAt(x, z, 2);
+      this._wakeWaterAround(worldX, worldZ, this.cellSize * 2.0);
       this.dirty = true;
     }
     return sink;
   }
-public getTotalMassKg(): number {
-  let kg = 0;
-  for (let m = 1; m < this._materialVolume.length; m += 1) {
-    kg += this._materialVolume[m] * (MATERIAL_PROPS[m]?.density ?? 0);
-  }
-  return kg;
-}
 
-public getInitialMassKg(): number {
-  let kg = 0;
-  for (let m = 1; m < this._initialMaterialVolume.length; m += 1) {
-    kg += this._initialMaterialVolume[m] * (MATERIAL_PROPS[m]?.density ?? 0);
+  public getTotalMassKg(): number {
+    let kg = 0;
+    for (const material of Object.values(MATERIALS)) {
+      kg += this._materialVolume[material] * MATERIAL_PROPS[material].density;
+    }
+    return kg;
   }
-  return kg;
-}
+
+  public getInitialMassKg(): number {
+    let kg = this._externalInitialMassKg;
+    for (const material of Object.values(MATERIALS)) {
+      kg += this._initialMaterialVolume[material] * MATERIAL_PROPS[material].density;
+    }
+    return kg;
+  }
+
+  /** Adds non-terrain solids (e.g. destructible site structures) to the original mass baseline. */
+  public registerExternalDebrisVolume(volume: number, material: MaterialId): void {
+    if (!Number.isFinite(volume) || volume <= 0) return;
+    this._externalInitialMassKg += volume * MATERIAL_PROPS[material].density;
+  }
+
+  private _rebuildMaterialVolumeTotals(): void {
+    this._materialVolume.fill(0);
+    for (const column of this.columns) {
+      for (const layer of column.layers) {
+        this._materialVolume[layer.material] += Math.max(0, layer.volume);
+      }
+    }
+  }
+
+  /** Rebuilds current mass totals after a save snapshot has replaced column layers. */
+  public rebuildMassLedgerAfterRestore(): void {
+    this._rebuildMaterialVolumeTotals();
+  }
   public getGridVolume(): number {
     return this._totalGridVolume;
   }
@@ -1507,6 +1542,15 @@ public getInitialMassKg(): number {
     return changed;
   }
 
+  private _wakeWaterAround(worldX: number, worldZ: number, radius: number): void {
+    this.onWaterWake?.(
+      worldX - radius,
+      worldZ - radius,
+      worldX + radius,
+      worldZ + radius,
+    );
+  }
+
   private _notifyChange(): void {
     if (this.onChange) this.onChange(this);
   }
@@ -1544,6 +1588,8 @@ public getInitialMassKg(): number {
         : [{ material: c.material, volume: c.volume }],
     }));
     this.recalculateGridVolume();
+    this._rebuildMaterialVolumeTotals();
+    this._initialMaterialVolume.set(this._materialVolume);
     this.toolHeap = {
       volume: data.heap?.volume ?? 0,
       material: data.heap?.material ?? MATERIALS.TOPSOIL,

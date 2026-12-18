@@ -195,6 +195,13 @@ export class VehicleSystem implements VehicleSerializable {
   private readonly sharedSoilTexture: THREE.Texture;
   private readonly shadowTex: THREE.CanvasTexture;
   private readonly _samplesBuffer: ToolPhysicsSample[] = [];
+  private readonly _centerSurfaceScratch: SurfaceInfo = { height: 0, material: MATERIALS.TOPSOIL, compaction: 0, moisture: 0 };
+  private readonly _wheelSurfaceScratch: SurfaceInfo = { height: 0, material: MATERIALS.TOPSOIL, compaction: 0, moisture: 0 };
+  private readonly _winchHookScratch = new THREE.Vector3();
+  private destructibles: DestructibleWorld | null = null;
+  private readonly anchorsById = new Map<string, WinchAnchor>();
+  private bridgeState: BridgeSlabState | null = null;
+  private bridgeColliderBody: CANNON.Body | null = null;
   private colliderDirty = false;
   private colliderTimer = 0;
 
@@ -275,6 +282,9 @@ export class VehicleSystem implements VehicleSerializable {
         tool: 'blade',
         toolWidth: 3.7,
         capacity: 0,
+        defaultAwd: false,
+        defaultDiffLock: true,
+        isTracked: true,
       }),
     );
 
@@ -298,6 +308,9 @@ export class VehicleSystem implements VehicleSerializable {
         tool: 'bucket',
         toolWidth: 4.0,
         capacity: Number.POSITIVE_INFINITY,
+        defaultAwd: true,
+        defaultDiffLock: false,
+        isTracked: false,
       }),
     );
 
@@ -321,6 +334,9 @@ export class VehicleSystem implements VehicleSerializable {
         tool: 'bed',
         toolWidth: 3.2,
         capacity: Number.POSITIVE_INFINITY,
+        defaultAwd: false,
+        defaultDiffLock: false,
+        isTracked: false,
       }),
     );
   }
@@ -885,8 +901,116 @@ export class VehicleSystem implements VehicleSerializable {
     this.colliderDirty = false;
   }
 
-  public markColliderDirty(): void {
+  public markColliderDirty(_worldX?: number, _worldZ?: number, _radius?: number): void {
+    // The current Cannon terrain collider is rebuilt as one sampled heightfield.
     this.colliderDirty = true;
+  }
+
+  public setWorldContext(params: {
+    destructibles: DestructibleWorld;
+    staticAnchors: ReadonlyArray<WinchAnchor>;
+    bridge: BridgeSlabState;
+  }): void {
+    this.destructibles = params.destructibles;
+    this.anchorsById.clear();
+    for (const anchor of params.staticAnchors) this.anchorsById.set(anchor.id, anchor);
+    this.bridgeState = params.bridge;
+    this.syncBridgeCollider();
+  }
+
+  public syncBridgeCollider(): void {
+    const bridge = this.bridgeState;
+    if (!bridge?.deployed) {
+      if (this.bridgeColliderBody) {
+        this.world.removeBody(this.bridgeColliderBody);
+        this.bridgeColliderBody = null;
+      }
+      return;
+    }
+    if (!this.bridgeColliderBody) {
+      const body = new CANNON.Body({ mass: 0, type: CANNON.Body.STATIC });
+      body.addShape(new CANNON.Box(new CANNON.Vec3(bridge.width * 0.5, 0.14, bridge.length * 0.5)));
+      this.world.addBody(body);
+      this.bridgeColliderBody = body;
+    }
+    this.bridgeColliderBody.position.set(bridge.x, bridge.y, bridge.z);
+    this.bridgeColliderBody.quaternion.set(0, 0, 0, 1);
+    this.bridgeColliderBody.updateAABB();
+    this.bridgeColliderBody.aabbNeedsUpdate = true;
+  }
+
+  public toggleAwd(): boolean {
+    const vehicle = this.getSelectedVehicle();
+    if (vehicle.config.isTracked) return vehicle.awd;
+    vehicle.awd = !vehicle.awd;
+    return vehicle.awd;
+  }
+
+  public toggleDiffLock(): boolean {
+    const vehicle = this.getSelectedVehicle();
+    if (vehicle.config.isTracked) return vehicle.diffLock;
+    vehicle.diffLock = !vehicle.diffLock;
+    return vehicle.diffLock;
+  }
+
+  public toggleLowGear(): boolean {
+    const vehicle = this.getSelectedVehicle();
+    vehicle.lowGear = !vehicle.lowGear;
+    return vehicle.lowGear;
+  }
+
+  public toggleWinch(): { connected: boolean; label: string } {
+    const vehicle = this.getSelectedVehicle();
+    if (vehicle.winchAnchorId) {
+      vehicle.winchAnchorId = null;
+      vehicle.winchAnchorLabel = null;
+      vehicle.winchTensionKN = 0;
+      vehicle.winchDistance = 0;
+      return { connected: false, label: '' };
+    }
+    const hook = this._getWinchHookWorld(vehicle);
+    let nearest: WinchAnchor | null = null;
+    let nearestDistance = 18;
+    for (const anchor of this.anchorsById.values()) {
+      const distance = Math.hypot(anchor.x - hook.x, anchor.y - hook.y, anchor.z - hook.z);
+      if (distance < nearestDistance) {
+        nearest = anchor;
+        nearestDistance = distance;
+      }
+    }
+    if (!nearest) return { connected: false, label: '' };
+    vehicle.winchAnchorId = nearest.id;
+    vehicle.winchAnchorLabel = nearest.label;
+    vehicle.winchRestLength = Math.max(1.5, nearestDistance);
+    vehicle.winchDistance = nearestDistance;
+    vehicle.winchTensionKN = 0;
+    return { connected: true, label: nearest.label };
+  }
+
+  private _resolveAnchorPosition(anchorId: string): WinchAnchor | null {
+    return this.anchorsById.get(anchorId) ?? null;
+  }
+
+  private _getWinchHookWorld(vehicle: VehicleInstance): THREE.Vector3 {
+    vehicle.visual.updateMatrixWorld(true);
+    return vehicle.visual.localToWorld(this._winchHookScratch.set(0, 0.12, -vehicle.config.length * 0.53));
+  }
+
+  public getSelectedWinchLine(): {
+    active: boolean;
+    hookPos?: { x: number; y: number; z: number };
+    anchorPos?: { x: number; y: number; z: number };
+  } {
+    const vehicle = this.getSelectedVehicle();
+    if (!vehicle.winchAnchorId) return { active: false };
+    const anchor = this._resolveAnchorPosition(vehicle.winchAnchorId);
+    if (!anchor) return { active: false };
+    const hook = this._getWinchHookWorld(vehicle);
+    return {
+      active: true,
+      hookPos: { x: hook.x, y: hook.y, z: hook.z },
+      anchorPos: { x: anchor.x, y: anchor.y, z: anchor.z },
+    };
   }
 
   public setSelected(index: number): void {
@@ -1592,7 +1716,7 @@ export class VehicleSystem implements VehicleSerializable {
       });
       const allShattered = [...ev.brokenBlocks, ...ev.collapsedBlocks];
       if (allShattered.length > 0) {
-        this.terrain.registerExternalDebrisVolume(ev.totalAddedVolume);
+
         for (let bIdx = 0; bIdx < allShattered.length; bIdx += 1) {
           const blk = allShattered[bIdx];
           this.dynamicCubes.spawnCube({
@@ -1604,9 +1728,6 @@ export class VehicleSystem implements VehicleSerializable {
             vz: _vForward.z * Math.min(3.2, vehicle.speed * 0.85) + (Math.random() - 0.5) * 1.4,
             material: blk.soilEquivalent,
             volume: blk.size * blk.size * blk.size,
-            sx: 1.45,
-            sy: 1.45,
-            sz: 1.45,
             terrain: this.terrain,
           });
         }

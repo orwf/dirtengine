@@ -19,6 +19,8 @@ export interface MaterialProperties {
   dig: number; // base cutting resistance multiplier
   stiffness: number; // normal bearing stiffness multiplier
   density: number; // kg / m^3
+  porosity: number; // void fraction, 0..1
+  infiltrationRate: number; // saturated hydraulic conductivity approximation, metres / second
 }
 
 export const MATERIAL_PROPS: Record<MaterialId, MaterialProperties> = {
@@ -33,6 +35,8 @@ export const MATERIAL_PROPS: Record<MaterialId, MaterialProperties> = {
     dig: 0.58,
     stiffness: 0.86,
     density: 1350,
+    porosity: 0.46,
+    infiltrationRate: 0.003,
   },
   [MATERIALS.SAND]: {
     id: MATERIALS.SAND,
@@ -45,6 +49,8 @@ export const MATERIAL_PROPS: Record<MaterialId, MaterialProperties> = {
     dig: 0.40,
     stiffness: 0.66,
     density: 1580,
+    porosity: 0.39,
+    infiltrationRate: 0.025,
   },
   [MATERIALS.CLAY]: {
     id: MATERIALS.CLAY,
@@ -57,6 +63,8 @@ export const MATERIAL_PROPS: Record<MaterialId, MaterialProperties> = {
     dig: 1.55,
     stiffness: 1.42,
     density: 1940,
+    porosity: 0.48,
+    infiltrationRate: 0.00025,
   },
   [MATERIALS.GRAVEL]: {
     id: MATERIALS.GRAVEL,
@@ -69,6 +77,8 @@ export const MATERIAL_PROPS: Record<MaterialId, MaterialProperties> = {
     dig: 0.96,
     stiffness: 1.52,
     density: 1820,
+    porosity: 0.30,
+    infiltrationRate: 0.04,
   },
   [MATERIALS.ROCK]: {
     id: MATERIALS.ROCK,
@@ -81,6 +91,8 @@ export const MATERIAL_PROPS: Record<MaterialId, MaterialProperties> = {
     dig: 4.8,
     stiffness: 3.6,
     density: 2620,
+    porosity: 0.04,
+    infiltrationRate: 0.00002,
   },
 };
 
