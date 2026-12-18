@@ -62,6 +62,39 @@ test('regenerating terrain resets its authoritative volume ledger', () => {
   assert.equal(terrain.initialVolume, initialVolume);
 });
 
+test('per-material mass ledger matches layer volumes through deposits and excavation', () => {
+  const terrain = new TerrainCore({ size: 24, cellSize: 0.5 });
+  terrain.generate();
+
+  const expectedInitialKg = terrain.columns.reduce((total, column) => {
+    return total + column.layers.reduce((columnKg, layer) => {
+      return columnKg + layer.volume * MATERIAL_PROPS[layer.material].density;
+    }, 0);
+  }, 0);
+  assert.ok(
+    Math.abs(terrain.getTotalMassKg() - expectedInitialKg) < 1e-5,
+    'generated material mass must equal the sum of stratified layer masses',
+  );
+
+  const beforeDepositKg = terrain.getTotalMassKg();
+  assert.equal(terrain.placeCubeAt(0, 0, 0.08, MATERIALS.SAND), true);
+  const afterDepositKg = terrain.getTotalMassKg();
+  assert.ok(
+    Math.abs(afterDepositKg - beforeDepositKg - 0.08 * MATERIAL_PROPS[MATERIALS.SAND].density) < 1e-5,
+    'deposited sand must increase terrain mass by its own material density',
+  );
+
+  const payload = { volume: 0, material: MATERIALS.SAND, capacity: 1 };
+  const cut = terrain.scoopAt(0, 0, 0.0001, payload);
+  assert.ok(cut.removed > 0);
+  assert.equal(cut.material, MATERIALS.SAND);
+  const restoredMass = terrain.getTotalMassKg() + payload.volume * MATERIAL_PROPS[payload.material].density;
+  assert.ok(
+    Math.abs(restoredMass - afterDepositKg) < 1e-5,
+    'moving excavated sand into the tool payload must preserve total mass',
+  );
+});
+
 test('river terrain channel seeds water at the ford', () => {
   const terrain = new TerrainCore({ size: 256, cellSize: 0.085 });
   terrain.generate();
