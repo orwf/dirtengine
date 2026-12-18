@@ -496,6 +496,15 @@ export class DynamicVoxelSystem {
     return total;
   }
 
+  public getTotalMassKg(): number {
+    let total = 0;
+    for (let i = 0; i < MAX_DYNAMIC_CUBES; i += 1) {
+      const cube = this.pool[i];
+      if (cube.active) total += cube.volume * (MATERIAL_PROPS[cube.material]?.density ?? 0);
+    }
+    return total;
+  }
+
   public clear(): void {
     for (let i = 0; i < MAX_DYNAMIC_CUBES; i += 1) {
       this.pool[i].active = false;
@@ -560,6 +569,16 @@ export class CarriedCubeTray {
   private supported: Uint8Array;
   private overhanging: Uint8Array;
   private frontSlopeTopY = 0;
+  private lastGravX = Number.NaN;
+  private lastGravY = Number.NaN;
+  private lastGravZ = Number.NaN;
+  private dirtyVisual = true;
+  private lastUpdateCount = -1;
+  private settledFrames = 0;
+  private maxMotionSq = Number.POSITIVE_INFINITY;
+  private readonly usedMask = new Uint8Array(GRID_TOTAL);
+  private readonly usedBuckets = new Int32Array(GRID_TOTAL);
+  private usedBucketCount = 0;
 
   constructor(
     toolKind: ToolKind,
@@ -579,6 +598,7 @@ export class CarriedCubeTray {
     this.cubeSize = toolKind === 'bed' ? cellSize * 0.94 : cellSize * 0.90;
     this.cubeVolume = cellSize * cellSize * cellSize;
     this.gridHead = new Int32Array(GRID_TOTAL);
+    this.gridHead.fill(-1);
     this.gridNext = new Int32Array(this.gpuCapacity);
     this.prevX = new Float32Array(this.gpuCapacity);
     this.prevY = new Float32Array(this.gpuCapacity);
@@ -620,6 +640,15 @@ export class CarriedCubeTray {
 
     this.mesh = this._createInstancedMesh(this.gpuCapacity);
     this.mesh.visible = canCarry;
+  }
+
+  private _clearUsedBuckets(): void {
+    for (let i = 0; i < this.usedBucketCount; i += 1) {
+      const bucket = this.usedBuckets[i];
+      this.gridHead[bucket] = -1;
+      this.usedMask[bucket] = 0;
+    }
+    this.usedBucketCount = 0;
   }
 
   private _createInstancedMesh(capacity: number): THREE.InstancedMesh {
@@ -697,6 +726,8 @@ export class CarriedCubeTray {
         : clamp(this.minZ + 0.08 + (row / Math.max(1, rows - 1)) * (this.maxZ - this.minZ - 0.16), this.minZ + 0.02, this.maxZ - 0.05);
     const defaultY = this.floorY + layer * this.cubeSize * 0.96;
 
+    this.dirtyVisual = true;
+    this.settledFrames = 0;
     this.cubes.push({
       lx: lx !== undefined ? clamp(lx, this.minX, this.maxX) : defaultX,
       ly: ly !== undefined ? Math.max(this.floorY, ly) : defaultY,
@@ -716,6 +747,10 @@ export class CarriedCubeTray {
 
   public clear(): void {
     this.cubes.length = 0;
+    this.dirtyVisual = true;
+    this.settledFrames = 0;
+    this.lastUpdateCount = -1;
+    this.maxMotionSq = Number.POSITIVE_INFINITY;
     this.mesh.count = 0;
     this.mesh.instanceMatrix.needsUpdate = true;
   }
@@ -731,6 +766,14 @@ export class CarriedCubeTray {
   public getDominantMaterial(fallback: MaterialId): MaterialId {
     if (this.cubes.length === 0) return fallback;
     return this.cubes[this.cubes.length - 1].material;
+  }
+
+  public getTotalMassKg(): number {
+    let total = 0;
+    for (const cube of this.cubes) {
+      total += cube.volume * (MATERIAL_PROPS[cube.material]?.density ?? 0);
+    }
+    return total;
   }
 
   public ejectBurst(
@@ -1160,6 +1203,16 @@ export class CarriedCubeTray {
       trayColArr[cOff + 2] = rgb[2];
     }
     this.frontSlopeTopY = maxFrontY;
+
+    let maxMotionSq = 0;
+    for (let i = 0; i < this.cubes.length; i += 1) {
+      const dx = this.cubes[i].lx - this.prevX[i];
+      const dy = this.cubes[i].ly - this.prevY[i];
+      const dz = this.cubes[i].lz - this.prevZ[i];
+      maxMotionSq = Math.max(maxMotionSq, dx * dx + dy * dy + dz * dz);
+    }
+    this.maxMotionSq = maxMotionSq;
+    this.settledFrames = maxMotionSq < 2e-5 ? this.settledFrames + 1 : 0;
 
     this.mesh.count = this.cubes.length;
     this.mesh.instanceMatrix.needsUpdate = true;
