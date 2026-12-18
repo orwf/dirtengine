@@ -1,5 +1,7 @@
 import { clamp, type TerrainCore } from './terrainCore';
 import { riverCenterAtX, riverSurfaceAtX } from './riverProfile';
+import { MATERIAL_PROPS } from './materials';
+import type { MaterialId } from './materials';
 
 const WATER_NEIGHBORS: ReadonlyArray<readonly [number, number, number]> = [
   [1, 0, 1],
@@ -13,6 +15,31 @@ const WATER_NEIGHBORS: ReadonlyArray<readonly [number, number, number]> = [
 ];
 
 const BLOCK_SIZE = 16;
+
+/**
+ * Estimate surface water absorbed by one soil cell in a simulation step.
+ * Moisture is a normalized saturation proxy. Infiltration depends on the
+ * material's hydraulic conductivity and remaining pore capacity.
+ */
+export function computeInfiltrationDepth(
+  material: MaterialId,
+  moisture: number,
+  availableWaterDepth: number,
+  dt: number,
+): number {
+  if (
+    !Number.isFinite(dt) || dt <= 0 ||
+    !Number.isFinite(availableWaterDepth) || availableWaterDepth <= 0
+  ) return 0;
+
+  const props = MATERIAL_PROPS[material];
+  const saturation = clamp(moisture, 0, 1);
+  const poreStorageDepth = Math.max(0.01, props.porosity * 0.45);
+  const remainingPoreCapacity = poreStorageDepth * (1 - saturation);
+  const saturationDeficit = Math.pow(1 - saturation, 1.5);
+  const hydraulicCapacity = props.infiltrationRate * dt * saturationDeficit;
+  return Math.min(availableWaterDepth, remainingPoreCapacity, hydraulicCapacity);
+}
 
 export class WaterCore {
   public readonly terrain: TerrainCore;
@@ -255,11 +282,12 @@ export class WaterCore {
 
             let current = next[idx] + rain;
             if (current > 0) {
-              const soak = Math.min(current, dt * 0.0012 * (1 - col.moisture * 0.85));
+              const soak = computeInfiltrationDepth(col.material, col.moisture, current, dt);
               current = Math.max(0, current - soak);
               next[idx] = current;
               if (soak > 0) {
-                col.moisture = clamp(col.moisture + soak * 2.2, 0, 1);
+                const poreStorageDepth = Math.max(0.01, MATERIAL_PROPS[col.material].porosity * 0.45);
+                col.moisture = clamp(col.moisture + soak / poreStorageDepth, 0, 1);
               }
             }
 
