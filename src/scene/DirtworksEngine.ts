@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { MATERIALS, type MaterialId } from '../sim/materials';
+import { MATERIALS, MATERIAL_PROPS, type MaterialId } from '../sim/materials';
 import { TerrainCore, clamp } from '../sim/terrainCore';
 import { WaterCore } from '../sim/waterCore';
 import { FixedSimulationClock, FIXED_SIMULATION_STEP_SECONDS } from '../sim/fixedClock';
@@ -58,6 +58,10 @@ const _rayDir = new THREE.Vector3();
 const _rayHit = new THREE.Vector3();
 const _ndc = new THREE.Vector2();
 const COARSE_SIMULATION_INTERVAL = FIXED_SIMULATION_STEP_SECONDS * 5;
+const MOVEMENT_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'KeyC', 'KeyZ', 'KeyB',
+  'ShiftLeft', 'ShiftRight', 'Space',
+]);
 
 export class DirtworksEngine {
   public readonly isSoftwareGl: boolean;
@@ -130,8 +134,7 @@ export class DirtworksEngine {
   private hudAcc = 0;
   private contractAcc = 0;
   private frameCount = 0;
-private frameId = 0;
-private _scheduledViaRaf = false;
+  private _scheduledViaRaf = false;
   
   constructor(
     container: HTMLElement,
@@ -466,11 +469,7 @@ dom.removeEventListener('wheel', this._onWheel, { passive: true } as EventListen
 
     this.sound.ensureStarted();
 
-    const MOVEMENT_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyQ', 'KeyC', 'KeyZ', 'KeyB',
-  'ShiftLeft', 'ShiftRight', 'Space',
-]);
-if (MOVEMENT_KEYS.has(e.code)) {
+    if (MOVEMENT_KEYS.has(e.code)) {
   if (e.code === 'Space') e.preventDefault();
   (this.input as unknown as Record<string, boolean>)[e.code] = true;
 }
