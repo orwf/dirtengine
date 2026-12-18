@@ -10,11 +10,16 @@ View your app in AI Studio: https://ai.studio/apps/469159cd-24ef-4d44-b781-398ce
 
 ## Run Locally
 
-**Prerequisites:**  Node.js
+**Prerequisites:** Node.js **24 LTS** (recommended). Vite 8 requires Node.js `^20.19.0 || >=22.12.0`; Node.js 18 is not supported.
 
-
-1. Install dependencies:
+1. Install Node.js 24 LTS from https://nodejs.org/en/download/ (Windows x64 users should choose the Windows Installer).
+2. Close and reopen PowerShell, then verify:
+   `node --version`
+   The version should start with `v24.`.
+3. Install dependencies:
    `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
+4. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key.
+5. Run the app:
    `npm run dev`
+
+The project includes a Node version check. It stops install, dev, test, lint, or build commands with a clear message when the active Node version is too old.
