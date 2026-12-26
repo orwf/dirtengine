@@ -5,6 +5,7 @@ import { TerrainCore } from './terrainCore';
 import { computeWheelSoilRollingDragN, solveToolSoilInteraction } from './soilPhysics';
 import { WaterCore, computeInfiltrationDepth } from './waterCore';
 import { FixedSimulationClock, FIXED_SIMULATION_STEP_SECONDS } from './fixedClock';
+import { applyAircraftImpactCrater, evaluateCrashBreakup, solveWingStress, stressColor } from './aircraftPhysics';
 
 test('fixed simulation clock advances consistently across render rates', () => {
   for (const renderRate of [30, 60, 120, 144]) {
@@ -619,3 +620,83 @@ test('solveToolSoilInteraction differentiates curled heel bearing from nose-down
 });
 
 
+
+
+test('aircraft wing stress has a continuous four-colour ramp and overload fracture threshold', () => {
+  assert.equal(stressColor(0.1).band, 'green');
+  assert.equal(stressColor(0.55).band, 'yellow');
+  assert.equal(stressColor(0.85).band, 'orange');
+  assert.equal(stressColor(1.1).band, 'red');
+
+  const wing = { id: 'left-wing' as const, maxLoadFactor: 3.8, stress: 0, fatigue: 0, attached: true, massKg: 82 };
+  const safe = solveWingStress(wing, {
+    liftN: 900,
+    aerodynamicDragN: 80,
+    bendingMomentNm: 2400,
+    torsionMomentNm: 150,
+    structuralLimitNm: 18000,
+    loadBearingMassKg: 590,
+    spanM: 2.6,
+    stiffnessNm2: 880000,
+    dt: 1 / 60,
+  });
+  assert.equal(safe.shouldFail, false);
+  assert.ok(Number.isFinite(safe.deflectionM));
+
+  const overloaded = solveWingStress(wing, {
+    liftN: 26000,
+    aerodynamicDragN: 900,
+    bendingMomentNm: 26000,
+    torsionMomentNm: 4200,
+    structuralLimitNm: 18000,
+    loadBearingMassKg: 590,
+    spanM: 2.6,
+    stiffnessNm2: 880000,
+    dt: 1 / 60,
+  });
+  assert.equal(overloaded.shouldFail, true);
+});
+
+test('aircraft impact crater deforms live terrain and conserves the soil volume ledger', () => {
+  const terrain = new TerrainCore({ size: 96, cellSize: 0.24 });
+  terrain.generate();
+  const initial = terrain.getGridVolume();
+  const before = terrain.getSurfaceHeight(0, 0);
+  const result = applyAircraftImpactCrater(terrain, {
+    speedMs: 32,
+    massKg: 1180,
+    contactAreaM2: 4.2,
+    soilStrength: 1,
+    position: { x: 0, z: 0 },
+    direction: { x: 0, z: -1 },
+  });
+  const after = terrain.getSurfaceHeight(0, 0);
+  assert.ok(result.energyJ > 0);
+  assert.ok(result.craterRadiusM > 0.45);
+  assert.ok(result.removedVolumeM3 > 0);
+  assert.ok(result.displacedVolumeM3 > 0);
+  assert.ok(after < before, 'impact should leave a real depression in terrain columns');
+  assert.ok(Math.abs(terrain.getGridVolume() - initial) < 1e-4, 'ejecta redistribution must conserve terrain volume');
+});
+
+test('high-energy aircraft breakup separates structural sections with inherited motion', () => {
+  const parts = [
+    { id: 'left-wing' as const, maxLoadFactor: 3.8, stress: 0.2, fatigue: 0, attached: true, massKg: 82 },
+    { id: 'fuselage' as const, maxLoadFactor: 5, stress: 0.1, fatigue: 0, attached: true, massKg: 420 },
+  ];
+  const result = evaluateCrashBreakup(
+    {
+      position: { x: 0, y: 12, z: 0 },
+      velocity: { x: 0, y: -42, z: -18 },
+      angularVelocity: { x: 0.2, y: 0.4, z: 0.1 },
+    },
+    1180,
+    48,
+    parts,
+  );
+  assert.ok(result.impactEnergyJ > 1_000_000);
+  assert.ok(result.detached.includes('left-wing'));
+  assert.ok(result.debris.length >= 1);
+  assert.equal(parts[0].attached, false);
+  assert.ok(result.debris[0].velocity.z < 0, 'detached parts should retain the aircraft velocity');
+});
