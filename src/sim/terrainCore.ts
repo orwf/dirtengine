@@ -157,6 +157,18 @@ private _initialMaterialVolume = new Float64Array(8);
     this._slumpAnyActive = true;
   }
 
+  /** Run many terrain mutations as one authoritative edit and one renderer notification. */
+  public batchEdit<T>(operation: () => T): T {
+    const wasBatch = this._batchEdit;
+    this._batchEdit = true;
+    try {
+      return operation();
+    } finally {
+      this._batchEdit = wasBatch;
+      if (!wasBatch && this.dirty) this._notifyChange();
+    }
+  }
+
   public index(x: number, z: number): number {
     return z * this.size + x;
   }
