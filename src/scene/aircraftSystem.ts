@@ -224,7 +224,7 @@ export class AircraftSystem {
       this.aircraft.updateMatrixWorld(true);
 
       const ground = this.terrain.getSurfaceHeightBilinear(this.position.x, this.position.z);
-      if (this.position.y <= ground + 0.25) return this._handleImpact(ground);
+      if (this.position.y <= ground + 0.78) return this._handleImpact(ground);
     } else {
       this.velocity.y -= GRAVITY * step;
       this.position.addScaledVector(this.velocity, step);
