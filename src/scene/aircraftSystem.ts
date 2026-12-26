@@ -63,7 +63,7 @@ export class AircraftSystem {
   public readonly parts: StructuralPart[] = [];
   public readonly debris: DebrisVisual[] = [];
   public readonly position = new THREE.Vector3();
-  public readonly velocity = new THREE.Vector3(25, 0, 0);
+  public readonly velocity = new THREE.Vector3(0, 0, -25);
   public readonly angularVelocity = new THREE.Vector3();
   public readonly forward = new THREE.Vector3(0, 0, -1);
   public throttle = 0.72;
