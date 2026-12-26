@@ -281,6 +281,7 @@ export function applyAircraftImpactCrater(terrain: TerrainCore, input: ImpactInp
   let peakDepthM = 0;
   const ejecta: Array<{ x: number; z: number; volume: number; material: MaterialId }> = [];
   const payload = { volume: 0, material: MATERIALS.TOPSOIL as MaterialId, capacity: Number.MAX_SAFE_INTEGER };
+  let displacedVolumeM3 = 0;
 
   terrain.batchEdit(() => {
     for (let dz = -cellRadius; dz <= cellRadius; dz += 1) {
@@ -305,7 +306,6 @@ export function applyAircraftImpactCrater(terrain: TerrainCore, input: ImpactInp
     }
   
     // Spread ejecta across several neighboring columns to avoid narrow vertical spires.
-    let displacedVolumeM3 = 0;
     const dirLength = Math.hypot(input.direction.x, input.direction.z) || 1;
     const dirX = input.direction.x / dirLength;
     const dirZ = input.direction.z / dirLength;
@@ -316,7 +316,6 @@ export function applyAircraftImpactCrater(terrain: TerrainCore, input: ImpactInp
     for (const item of ejecta) {
       const radialX = item.x - input.position.x;
       const radialZ = item.z - input.position.z;
-      const radialLength = Math.hypot(radialX, radialZ) || 1;
       const baseAngle = Math.atan2(radialZ, radialX);
       const downwindBias = Math.atan2(dirZ, dirX) * 0.12;
       for (const sample of spread) {
