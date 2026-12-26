@@ -282,53 +282,55 @@ export function applyAircraftImpactCrater(terrain: TerrainCore, input: ImpactInp
   const ejecta: Array<{ x: number; z: number; volume: number; material: MaterialId }> = [];
   const payload = { volume: 0, material: MATERIALS.TOPSOIL as MaterialId, capacity: Number.MAX_SAFE_INTEGER };
 
-  for (let dz = -cellRadius; dz <= cellRadius; dz += 1) {
-    for (let dx = -cellRadius; dx <= cellRadius; dx += 1) {
-      const gx = center.x + dx;
-      const gz = center.z + dz;
-      if (gx < 1 || gz < 1 || gx >= terrain.size - 1 || gz >= terrain.size - 1) continue;
-      const distance = Math.hypot(dx, dz) * terrain.cellSize;
-      if (distance > craterRadiusM) continue;
-      const normalized = distance / craterRadiusM;
-      const bowl = Math.pow(1 - normalized * normalized, 1.65);
-      const requestedDepth = Math.min(2.8, (energyJ / Math.max(1, mass * 9.81)) * 0.075) * bowl;
-      if (requestedDepth <= 0.002) continue;
-      const world = terrain.gridToWorld(gx, gz);
-      const requestedVolume = requestedDepth * terrain.cellArea;
-      const result = terrain.scoopAt(world.x, world.z, requestedVolume * strength, payload);
-      if (result.removed <= 0) continue;
-      removedVolumeM3 += result.removed;
-      peakDepthM = Math.max(peakDepthM, result.removed / terrain.cellArea);
-      ejecta.push({ x: world.x, z: world.z, volume: result.removed, material: result.material });
+  terrain.batchEdit(() => {
+    for (let dz = -cellRadius; dz <= cellRadius; dz += 1) {
+      for (let dx = -cellRadius; dx <= cellRadius; dx += 1) {
+        const gx = center.x + dx;
+        const gz = center.z + dz;
+        if (gx < 1 || gz < 1 || gx >= terrain.size - 1 || gz >= terrain.size - 1) continue;
+        const distance = Math.hypot(dx, dz) * terrain.cellSize;
+        if (distance > craterRadiusM) continue;
+        const normalized = distance / craterRadiusM;
+        const bowl = Math.pow(1 - normalized * normalized, 1.65);
+        const requestedDepth = Math.min(2.8, (energyJ / Math.max(1, mass * 9.81)) * 0.075) * bowl;
+        if (requestedDepth <= 0.002) continue;
+        const world = terrain.gridToWorld(gx, gz);
+        const requestedVolume = requestedDepth * terrain.cellArea;
+        const result = terrain.scoopAt(world.x, world.z, requestedVolume * strength, payload);
+        if (result.removed <= 0) continue;
+        removedVolumeM3 += result.removed;
+        peakDepthM = Math.max(peakDepthM, result.removed / terrain.cellArea);
+        ejecta.push({ x: world.x, z: world.z, volume: result.removed, material: result.material });
+      }
     }
-  }
-
-  // Spread ejecta across several neighboring columns to avoid narrow vertical spires.
-  let displacedVolumeM3 = 0;
-  const dirLength = Math.hypot(input.direction.x, input.direction.z) || 1;
-  const dirX = input.direction.x / dirLength;
-  const dirZ = input.direction.z / dirLength;
-  const spread = [
-    { angle: -0.72, weight: 0.14 }, { angle: -0.36, weight: 0.22 },
-    { angle: 0, weight: 0.28 }, { angle: 0.36, weight: 0.22 }, { angle: 0.72, weight: 0.14 },
-  ];
-  for (const item of ejecta) {
-    const radialX = item.x - input.position.x;
-    const radialZ = item.z - input.position.z;
-    const radialLength = Math.hypot(radialX, radialZ) || 1;
-    const baseAngle = Math.atan2(radialZ, radialX);
-    const downwindBias = Math.atan2(dirZ, dirX) * 0.12;
-    for (const sample of spread) {
-      const angle = baseAngle + sample.angle + downwindBias;
-      const radius = craterRadiusM * (1.08 + Math.abs(sample.angle) * 0.12);
-      const targetX = input.position.x + Math.cos(angle) * radius;
-      const targetZ = input.position.z + Math.sin(angle) * radius;
-      const share = item.volume * sample.weight;
-      if (terrain.placeCubeAt(targetX, targetZ, share, item.material)) displacedVolumeM3 += share;
-      else if (terrain.placeCubeAt(item.x, item.z, share, item.material)) displacedVolumeM3 += share;
+  
+    // Spread ejecta across several neighboring columns to avoid narrow vertical spires.
+    let displacedVolumeM3 = 0;
+    const dirLength = Math.hypot(input.direction.x, input.direction.z) || 1;
+    const dirX = input.direction.x / dirLength;
+    const dirZ = input.direction.z / dirLength;
+    const spread = [
+      { angle: -0.72, weight: 0.14 }, { angle: -0.36, weight: 0.22 },
+      { angle: 0, weight: 0.28 }, { angle: 0.36, weight: 0.22 }, { angle: 0.72, weight: 0.14 },
+    ];
+    for (const item of ejecta) {
+      const radialX = item.x - input.position.x;
+      const radialZ = item.z - input.position.z;
+      const radialLength = Math.hypot(radialX, radialZ) || 1;
+      const baseAngle = Math.atan2(radialZ, radialX);
+      const downwindBias = Math.atan2(dirZ, dirX) * 0.12;
+      for (const sample of spread) {
+        const angle = baseAngle + sample.angle + downwindBias;
+        const radius = craterRadiusM * (1.08 + Math.abs(sample.angle) * 0.12);
+        const targetX = input.position.x + Math.cos(angle) * radius;
+        const targetZ = input.position.z + Math.sin(angle) * radius;
+        const share = item.volume * sample.weight;
+        if (terrain.placeCubeAt(targetX, targetZ, share, item.material)) displacedVolumeM3 += share;
+        else if (terrain.placeCubeAt(item.x, item.z, share, item.material)) displacedVolumeM3 += share;
+      }
     }
-  }
+  
+  });
   terrain.wakeSlumpAt(center.x, center.z, cellRadius + 3);
-  terrain.onChange?.(terrain);
   return { energyJ, craterRadiusM, removedVolumeM3, displacedVolumeM3, peakDepthM };
 }
