@@ -27,6 +27,8 @@ export interface WingLoadInput {
   spanM?: number;
   /** Effective flexural stiffness EI in N m². */
   stiffnessNm2?: number;
+  /** Aircraft mass carried by this wing, not the wing's own structural mass. */
+  loadBearingMassKg?: number;
 }
 
 export type StressBand = 'green' | 'yellow' | 'orange' | 'red';
@@ -71,7 +73,7 @@ export function solveWingStress(part: StructuralPart, input: WingLoadInput): Win
   const bending = Math.abs(input.bendingMomentNm) / limit;
   const torsion = Math.abs(input.torsionMomentNm) / Math.max(1, limit * 0.62);
   const aerodynamic = Math.abs(input.liftN) /
-    Math.max(1, part.maxLoadFactor * 9.81 * Math.max(1, part.massKg));
+    Math.max(1, part.maxLoadFactor * 9.81 * Math.max(1, input.loadBearingMassKg ?? part.massKg));
   const dragRatio = Math.abs(input.aerodynamicDragN) /
     Math.max(1, part.massKg * 9.81 * 0.35);
   const instantaneous = Math.max(bending, torsion, aerodynamic, dragRatio * 0.22);
