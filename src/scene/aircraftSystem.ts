@@ -226,8 +226,23 @@ export class AircraftSystem {
       const ground = this.terrain.getSurfaceHeightBilinear(this.position.x, this.position.z);
       if (this.position.y <= ground + 0.78) return this._handleImpact(ground);
     } else {
+      // Keep the surviving airframe as a physical wreck; it must settle onto the crater floor,
+      // not continue falling through the terrain after the first impact.
       this.velocity.y -= GRAVITY * step;
       this.position.addScaledVector(this.velocity, step);
+      this.pitch += this.angularVelocity.x * step;
+      this.yaw += this.angularVelocity.y * step;
+      this.roll += this.angularVelocity.z * step;
+      this.angularVelocity.multiplyScalar(Math.max(0, 1 - 1.8 * step));
+      const ground = this.terrain.getSurfaceHeightBilinear(this.position.x, this.position.z);
+      if (this.position.y <= ground + 0.5) {
+        this.position.y = ground + 0.5;
+        this.velocity.y = Math.max(0, this.velocity.y);
+        this.velocity.x *= Math.max(0, 1 - 2.4 * step);
+        this.velocity.z *= Math.max(0, 1 - 2.4 * step);
+        this.angularVelocity.multiplyScalar(0.82);
+      }
+      this.aircraft.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
       this.aircraft.position.copy(this.position);
     }
     this._stepDebris(step);
