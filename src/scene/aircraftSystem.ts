@@ -326,10 +326,11 @@ export class AircraftSystem {
     this.crashHandled = true;
     this.crashed = true;
     this.position.y = ground + 0.15;
-    this.lastImpactEnergyJ = 0.5 * this.massKg * this.velocity.lengthSq();
     const horizontalSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    const impactSpeed = Math.max(Math.abs(this.velocity.y), horizontalSpeed * 0.35);
+    this.lastImpactEnergyJ = 0.5 * this.massKg * impactSpeed * impactSpeed;
     const impact = applyAircraftImpactCrater(this.terrain, {
-      speedMs: Math.max(Math.abs(this.velocity.y), horizontalSpeed * 0.35),
+      speedMs: impactSpeed,
       massKg: this.massKg,
       contactAreaM2: 4.2,
       soilStrength: MATERIAL_PROPS[this.terrain.getSurfaceInfo(this.position.x, this.position.z).material].dig *
@@ -342,7 +343,6 @@ export class AircraftSystem {
 
     // Break major sections in stages; the airframe remains visible as a wreck rather than vanishing.
     const detachOrder = ['left-wing', 'right-wing', 'horizontal-tail', 'vertical-tail', 'nose', 'fuselage'];
-    const impactSpeed = this.velocity.length();
     for (const id of detachOrder) {
       const part = this.parts.find((candidate) => candidate.id === id);
       const mesh = this.partMeshes.get(id);
