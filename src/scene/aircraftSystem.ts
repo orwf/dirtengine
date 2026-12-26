@@ -253,6 +253,7 @@ export class AircraftSystem {
         structuralLimitNm: 18000,
         spanM: 2.6,
         stiffnessNm2: 8.8e5,
+        loadBearingMassKg: this.massKg * 0.5,
         bendDirection: 1,
         dt,
       });
