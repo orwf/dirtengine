@@ -53,7 +53,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ onStart }) => {
 
         <p className="text-sm md:text-base text-stone-200 leading-relaxed mb-7 max-w-sm">
           Carve stratified soil voxels, smash destructible concrete and timber barriers,
-          lock differentials and winch through mud and river current, and compact persistent haul roads.
+          or switch into the aircraft crash test rig to stress the wings, break the airframe apart and deform the ground with real soil displacement.
         </p>
 
         <button
@@ -62,12 +62,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({ onStart }) => {
           onClick={onStart}
           className="px-6 py-3 bg-amber-500 hover:bg-amber-400 active:bg-amber-600 text-stone-950 font-semibold text-sm tracking-wide rounded-md shadow-lg transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 cursor-pointer"
         >
-          Start Excavation
+          Start Simulation
         </button>
       </div>
 
       <div className="text-xs text-stone-200/90 font-mono-tabular tracking-wide">
-        WASD Drive · 1-4 Machine · E/Q Lift · Z/C Curl · F AWD · G Diff · Shift Low · V/B Winch · X Bridge
+        VEHICLES: WASD Drive · E/Q Lift · Z/C Curl · F AWD · G Diff · Shift Low · V/B Winch · X Bridge\n        AIRCRAFT: 4 Toggle · W/S Pitch · A/D Roll · Q/E Rudder · C/Z Throttle
       </div>
     </div>
   );
