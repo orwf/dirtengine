@@ -370,7 +370,6 @@ export class AircraftSystem {
           state.integrity *= 0.68;
           if (state.integrity < 0.3 && state.id !== 'debris') this._spawnSecondaryFragments(item);
         } else {
-          state.velocity.set?.(0, 0, 0);
           state.velocity.x = 0;
           state.velocity.y = 0;
           state.velocity.z = 0;
