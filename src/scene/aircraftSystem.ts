@@ -78,19 +78,15 @@ export class AircraftSystem {
   private readonly aircraft = new THREE.Group();
   private readonly wingMeshes = new Map<string, THREE.Mesh>();
   private readonly partMeshes = new Map<string, THREE.Mesh>();
-  private readonly stressByWing = new Map<string, number>();
-  private readonly fuselage: THREE.Mesh;
   private readonly propeller: THREE.Group;
   private readonly propellerBlade: THREE.Mesh;
   private pitch = 0;
   private roll = 0;
   private yaw = 0;
-  private age = 0;
   private crashHandled = false;
   private readonly scratchForward = new THREE.Vector3();
   private readonly scratchLift = new THREE.Vector3();
   private readonly scratchForce = new THREE.Vector3();
-  private readonly scratchQuaternion = new THREE.Quaternion();
 
   constructor(scene: THREE.Scene, terrain: TerrainCore) {
     this.scene = scene;
@@ -106,12 +102,12 @@ export class AircraftSystem {
     this.aircraft.position.copy(this.position);
 
     const fuselageMat = makeMaterial(0xe5e8e9, 0.28);
-    this.fuselage = new THREE.Mesh(new THREE.CapsuleGeometry(0.52, 4.9, 5, 10), fuselageMat);
-    this.fuselage.rotation.x = Math.PI / 2;
-    this.fuselage.castShadow = true;
-    this.fuselage.receiveShadow = true;
-    this.aircraft.add(this.fuselage);
-    this.partMeshes.set('fuselage', this.fuselage);
+    const fuselage = new THREE.Mesh(new THREE.CapsuleGeometry(0.52, 4.9, 5, 10), fuselageMat);
+    fuselage.rotation.x = Math.PI / 2;
+    fuselage.castShadow = true;
+    fuselage.receiveShadow = true;
+    this.aircraft.add(fuselage);
+    this.partMeshes.set('fuselage', fuselage);
 
     const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 10), new THREE.MeshPhysicalMaterial({
       color: 0x72a8bd, roughness: 0.12, metalness: 0.08, transmission: 0.12, transparent: true, opacity: 0.82,
@@ -180,7 +176,6 @@ export class AircraftSystem {
   public update(dt: number, input: InputState): boolean {
     const step = Math.min(MAX_STEP, Math.max(0, dt));
     if (step <= 0) return false;
-    this.age += step;
 
     this.throttle = THREE.MathUtils.clamp(
       this.throttle + ((input.KeyC ? 0.55 : 0) - (input.KeyZ ? 0.55 : 0)) * step,
@@ -242,7 +237,6 @@ export class AircraftSystem {
       const part = this.parts.find((candidate) => candidate.id === id);
       const mesh = this.wingMeshes.get(id);
       if (!part || !mesh || !part.attached) continue;
-      const side = id === 'left-wing' ? -1 : 1;
       const share = liftN * 0.5;
       const moment = share * 2.6;
       const state = solveWingStress(part, {
@@ -257,16 +251,14 @@ export class AircraftSystem {
         bendDirection: 1,
         dt,
       });
-      this.stressByWing.set(id, state.stress);
       const geometry = mesh.geometry;
       const position = geometry.attributes.position as THREE.BufferAttribute;
       const base = geometry.userData.basePositions as Float32Array;
       const colors = geometry.attributes.color as THREE.BufferAttribute;
       for (let i = 0; i < position.count; i += 1) {
         const x = base[i * 3];
-        const z = base[i * 3 + 2];
         const spanFactor = THREE.MathUtils.clamp((Math.abs(x) / 2.6), 0, 1);
-        const deflection = state.deflectionM * spanFactor * spanFactor * (side < 0 ? -1 : 1);
+        const deflection = state.deflectionM * spanFactor * spanFactor;
         position.setY(i, base[i * 3 + 1] + deflection);
         const localStress = THREE.MathUtils.clamp(state.stress * (0.35 + spanFactor * 0.65), 0, 1);
         const color = stressColor(localStress).colorHex;
@@ -329,13 +321,13 @@ export class AircraftSystem {
     this.lastCraterVolumeM3 = impact.displacedVolumeM3;
 
     // Break major sections in stages; the airframe remains visible as a wreck rather than vanishing.
-    const detachOrder = ['left-wing', 'right-wing', 'horizontal-tail', 'vertical-tail', 'nose'];
+    const detachOrder = ['left-wing', 'right-wing', 'horizontal-tail', 'vertical-tail', 'nose', 'fuselage'];
     const impactSpeed = this.velocity.length();
     for (const id of detachOrder) {
       const part = this.parts.find((candidate) => candidate.id === id);
       const mesh = this.partMeshes.get(id);
       if (!part || !mesh || !part.attached) continue;
-      const threshold = id.includes('wing') ? 13 : id.includes('tail') ? 17 : 23;
+      const threshold = id.includes('wing') ? 13 : id.includes('tail') ? 17 : id === 'fuselage' ? 35 : 23;
       if (impactSpeed >= threshold || (part.stress > 0.78 && impactSpeed > 7)) this._detachPart(id, mesh);
     }
     this.velocity.multiplyScalar(0.18);
