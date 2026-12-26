@@ -15,6 +15,7 @@ import { SoilParticleSystem } from './particles';
 import { DynamicVoxelSystem } from './voxelCubes';
 import { SiteWorldMeshView } from './destructibleMesh';
 import { VehicleSystem, type InputState, type VehicleTelemetry } from './vehicleSystem';
+import { AircraftSystem } from './aircraftSystem';
 
 export type GameState = 'title' | 'playing' | 'paused';
 export type MouseEditMode = 'none' | 'dig' | 'pour';
@@ -80,7 +81,9 @@ export class DirtworksEngine {
   public readonly haptics: HapticManager;
   public readonly sound: SoundEngine;
   public readonly vehicles: VehicleSystem;
+  public readonly aircraft: AircraftSystem;
   public readonly worldSave: WorldSave;
+  private aircraftCameraActive = false;
 
   private readonly container: HTMLElement;
   private readonly onHudUpdate: (snapshot: HudSnapshot) => void;
@@ -241,6 +244,7 @@ export class DirtworksEngine {
       this.dynamicCubes,
       this.terrainView.cubeTexture,
     );
+    this.aircraft = new AircraftSystem(this.scene, this.terrain);
     this.vehicles.setWorldContext({
       destructibles: this.destructibles,
       staticAnchors: this.siteView.staticAnchors,
@@ -271,6 +275,7 @@ this.terrain.onWaterWake = (x0, z0, x1, z1) => {
       return JSON.stringify({
         frame: this.frameCount,
         state: this.gameState,
+        aircraft: { active: this.aircraftCameraActive, speed: Number(this.aircraft.airspeed.toFixed(1)), crashed: this.aircraft.crashed, debris: this.aircraft.debris.length },
         selected: sel.name,
         pos: [
           Number(sel.body.position.x.toFixed(2)),
@@ -483,7 +488,10 @@ dom.removeEventListener('wheel', this._onWheel, { passive: true } as EventListen
     if (e.code === 'Digit1') this.selectVehicle(0);
     if (e.code === 'Digit2') this.selectVehicle(1);
     if (e.code === 'Digit3') this.selectVehicle(2);
-    if (e.code === 'Digit4') this.selectVehicle(3);
+    if (e.code === 'Digit4') {
+      this.aircraftCameraActive = !this.aircraftCameraActive;
+      this.showStatus(this.aircraftCameraActive ? 'Aircraft test mode — 4 to return to vehicle' : 'Vehicle mode');
+    }
     if (e.code === 'KeyF') this.toggleAwd();
     if (e.code === 'KeyG') this.toggleDiffLock();
     if (e.code === 'KeyV') this.toggleWinch();
@@ -804,6 +812,27 @@ if (e.code === 'KeyO') {
       return;
     }
 
+    if (this.aircraftCameraActive) {
+      _camForward.copy(this.aircraft.forward);
+      _camForward.y = 0;
+      if (_camForward.lengthSq() > 1e-6) _camForward.normalize();
+      const aircraftYaw = Math.atan2(_camForward.x, _camForward.z) + this.cameraYaw;
+      const aircraftHoriz = Math.cos(this.cameraPitch) * this.cameraDistance;
+      const aircraftHeight = 1.4 + Math.sin(this.cameraPitch) * this.cameraDistance;
+      this.aircraft.getCameraTarget(_camTarget);
+      _camDesired.set(
+        _camTarget.x - Math.sin(aircraftYaw) * aircraftHoriz,
+        _camTarget.y + aircraftHeight,
+        _camTarget.z - Math.cos(aircraftYaw) * aircraftHoriz,
+      );
+      const aircraftGround = this.terrain.getSurfaceHeightBilinear(_camDesired.x, _camDesired.z) + 1.4;
+      if (_camDesired.y < aircraftGround) _camDesired.y = aircraftGround;
+      const aircraftAlpha = 1 - Math.exp(-dt * 4.5);
+      this.camera.position.lerp(_camDesired, aircraftAlpha);
+      this.camera.lookAt(_camTarget);
+      return;
+    }
+
     const v = this.vehicles.getSelectedVehicle();
     _camForward.set(0, 0, -1).applyQuaternion(v.visual.quaternion);
     _camForward.y = 0;
@@ -891,7 +920,8 @@ private _getMassTotalKg(): number {
     if (simActive) {
       const steps = this.simulationClock.advance(rawDt);
       for (let step = 0; step < steps; step += 1) {
-        this.vehicles.update(FIXED_SIMULATION_STEP_SECONDS, this.input, true);
+        if (this.aircraftCameraActive) this.aircraft.update(FIXED_SIMULATION_STEP_SECONDS, this.input);
+        else this.vehicles.update(FIXED_SIMULATION_STEP_SECONDS, this.input, true);
         if (step === 0) this.input.justPressed.clear();
 
         if (this.dynamicCubes.update(FIXED_SIMULATION_STEP_SECONDS, this.terrain, this.vehicles.vehicles)) {
@@ -934,7 +964,7 @@ if (this.saveAcc >= 20) {
     } else {
   this.simulationClock.reset();
   if (this.gameState !== 'paused') {
-    this.vehicles.update(FIXED_SIMULATION_STEP_SECONDS, this.input, false);
+    if (!this.aircraftCameraActive) this.vehicles.update(FIXED_SIMULATION_STEP_SECONDS, this.input, false);
   }
   this.input.justPressed.clear();
 }
