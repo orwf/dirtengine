@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { InputState } from './vehicleSystem';
 import type { TerrainCore } from '../sim/terrainCore';
+import { MATERIAL_PROPS } from '../sim/materials';
 import {
   solveWingStress,
   stressColor,
@@ -63,7 +64,7 @@ export class AircraftSystem {
   public readonly parts: StructuralPart[] = [];
   public readonly debris: DebrisVisual[] = [];
   public readonly position = new THREE.Vector3();
-  public readonly velocity = new THREE.Vector3(0, 0, -25);
+  public readonly velocity = new THREE.Vector3(0, 0, -35);
   public readonly angularVelocity = new THREE.Vector3();
   public readonly forward = new THREE.Vector3(0, 0, -1);
   public throttle = 0.72;
@@ -108,6 +109,7 @@ export class AircraftSystem {
     fuselage.receiveShadow = true;
     this.aircraft.add(fuselage);
     this.partMeshes.set('fuselage', fuselage);
+    this.parts.push({ id: 'fuselage', maxLoadFactor: 5.2, stress: 0, fatigue: 0, attached: true, massKg: 420 });
 
     const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.48, 16, 10), new THREE.MeshPhysicalMaterial({
       color: 0x72a8bd, roughness: 0.12, metalness: 0.08, transmission: 0.12, transparent: true, opacity: 0.82,
@@ -202,7 +204,7 @@ export class AircraftSystem {
       this.forward.copy(this.scratchForward).normalize();
 
       const dynamicPressure = 0.5 * AIR_DENSITY * speed * speed;
-      const liftCoefficient = THREE.MathUtils.clamp(0.24 + this.pitch * 1.8, -0.65, 1.45);
+      const liftCoefficient = THREE.MathUtils.clamp(0.95 + this.pitch * 1.8, -0.65, 1.65);
       const liftN = dynamicPressure * 16.2 * liftCoefficient;
       this.scratchLift.set(0, 1, 0).applyQuaternion(this.aircraft.quaternion).normalize();
       this.scratchForce.copy(this.scratchLift).multiplyScalar(liftN);
@@ -244,7 +246,7 @@ export class AircraftSystem {
         aerodynamicDragN: 0.5 * AIR_DENSITY * speed * speed * 0.65,
         bendingMomentNm: moment,
         torsionMomentNm: moment * (0.07 + Math.abs(this.roll) * 0.025),
-        structuralLimitNm: 18000,
+        structuralLimitNm: 45000,
         spanM: 2.6,
         stiffnessNm2: 8.8e5,
         loadBearingMassKg: this.massKg * 0.5,
@@ -257,7 +259,7 @@ export class AircraftSystem {
       const colors = geometry.attributes.color as THREE.BufferAttribute;
       for (let i = 0; i < position.count; i += 1) {
         const x = base[i * 3];
-        const spanFactor = THREE.MathUtils.clamp((Math.abs(x) / 2.6), 0, 1);
+        const spanFactor = THREE.MathUtils.clamp((2.6 + (id === 'left-wing' ? -1 : 1) * x) / 5.2, 0, 1);
         const deflection = state.deflectionM * spanFactor * spanFactor;
         position.setY(i, base[i * 3 + 1] + deflection);
         const localStress = THREE.MathUtils.clamp(state.stress * (0.35 + spanFactor * 0.65), 0, 1);
@@ -285,14 +287,15 @@ export class AircraftSystem {
     const part = this.parts.find((candidate) => candidate.id === id);
     if (part) part.attached = false;
     const side = id === 'left-wing' ? -1 : 1;
+    const offset = worldPosition.clone().sub(this.position);
     const state: DetachedAircraftPart = {
       id: id as DetachedAircraftPart['id'],
       massKg: part?.massKg ?? 82,
       position: { x: worldPosition.x, y: worldPosition.y, z: worldPosition.z },
       velocity: {
-        x: this.velocity.x + this.angularVelocity.y * (side * 2.6),
-        y: this.velocity.y + 1.2,
-        z: this.velocity.z - this.angularVelocity.x * (side * 2.6),
+        x: this.velocity.x + this.angularVelocity.y * offset.z - this.angularVelocity.z * offset.y,
+        y: this.velocity.y + this.angularVelocity.z * offset.x - this.angularVelocity.x * offset.z + 0.5,
+        z: this.velocity.z + this.angularVelocity.x * offset.y - this.angularVelocity.y * offset.x,
       },
       angularVelocity: { x: this.angularVelocity.x, y: this.angularVelocity.y, z: this.angularVelocity.z + side * 1.5 },
       radiusM: 1.7,
@@ -314,7 +317,9 @@ export class AircraftSystem {
       speedMs: Math.max(Math.abs(this.velocity.y), horizontalSpeed * 0.35),
       massKg: this.massKg,
       contactAreaM2: 4.2,
-      soilStrength: 1.0,
+      soilStrength: MATERIAL_PROPS[this.terrain.getSurfaceInfo(this.position.x, this.position.z).material].dig *
+        (1 + this.terrain.getSurfaceInfo(this.position.x, this.position.z).compaction) *
+        (1 - this.terrain.getSurfaceInfo(this.position.x, this.position.z).moisture * 0.25),
       position: { x: this.position.x, z: this.position.z },
       direction: { x: this.velocity.x, z: this.velocity.z },
     });
