@@ -112,7 +112,7 @@ export function applyAircraftImpactCrater(terrain: TerrainCore, input: ImpactInp
     const radialLength = Math.hypot(radialX, radialZ) || 1;
     const ejectX = input.position.x + (radialX / radialLength) * (maxRadius * 1.18) + dirX * maxRadius * 0.12;
     const ejectZ = input.position.z + (radialZ / radialLength) * (maxRadius * 1.18) + dirZ * maxRadius * 0.12;
-    const share = item.volume * 0.92;
+    const share = item.volume;
     if (terrain.placeCubeAt(ejectX, ejectZ, share, item.material)) displacedVolumeM3 += share;
     else if (terrain.placeCubeAt(item.x, item.z, share, item.material)) displacedVolumeM3 += share;
   }
